@@ -54,7 +54,9 @@ Hoặc dùng script: `curl -fsSL https://raw.githubusercontent.com/ninhlee99/llm
 | Provider dự phòng theo độ khó | `llmx route set hard anthropic/claude-opus-5-5 openrouter/<model>` |
 | Ngưỡng switch | `llmx limit threshold claude 0.9` |
 | Endpoint API cho app khác | `llmx endpoint enable` · `llmx endpoint info` |
-| Daemon | `llmx daemon start\|stop\|status\|logs` |
+| Chạy proxy nền | `llmx serve --daemon` |
+| Chạy proxy foreground | `llmx serve` |
+| Quản lý daemon | `llmx daemon stop\|status\|restart\|logs` |
 | Giao task cho agent phù hợp | `llmx run "<task>"` |
 
 Lệnh gõ trong Claude Code nằm lại trong hội thoại, và model đọc được. Vì vậy, khi ở trong Claude Code, dùng `--api-key -` (llmx hỏi key ở dạng ẩn) hoặc `--api-key env:TEN_BIEN`, hoặc chạy `llmx api` trong terminal.

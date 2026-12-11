@@ -1,4 +1,4 @@
-//! Pid file of a daemon started by hand (`llmx daemon start`).
+//! Pid file of a daemon started by `llmx serve --daemon`.
 
 use crate::paths;
 

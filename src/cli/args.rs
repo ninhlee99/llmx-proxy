@@ -22,8 +22,12 @@ pub enum Cmd {
     Unsetup,
     /// Write a starter config if none exists
     Init,
-    /// Run the proxy in the foreground
-    Serve,
+    /// Run the proxy in the foreground (`--daemon`: in the background)
+    Serve {
+        /// Start in the background instead of the foreground
+        #[arg(long)]
+        daemon: bool,
+    },
     /// Background proxy
     #[command(subcommand)]
     Daemon(DaemonCmd),
@@ -149,7 +153,6 @@ pub struct ApiArgs {
 
 #[derive(Subcommand)]
 pub enum DaemonCmd {
-    Start,
     Stop,
     Restart,
     Status,

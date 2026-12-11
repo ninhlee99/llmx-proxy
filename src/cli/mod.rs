@@ -35,12 +35,12 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Setup { no_env } => setup::setup(!no_env),
         Cmd::Unsetup => setup::unsetup(),
         Cmd::Init => init(),
-        Cmd::Serve => {
+        Cmd::Serve { daemon: true } => daemon::start(false),
+        Cmd::Serve { daemon: false } => {
             let (cfg, store) = (Config::load()?, Store::open_default()?);
             tokio::runtime::Runtime::new()?.block_on(proxy::serve(cfg, store))
         }
         Cmd::Daemon(d) => match d {
-            DaemonCmd::Start => daemon::start(false),
             DaemonCmd::Stop => daemon::stop(),
             DaemonCmd::Restart => daemon::stop().and_then(|_| daemon::start(false)),
             DaemonCmd::Status => daemon::status(),
