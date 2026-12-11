@@ -38,6 +38,8 @@ Khi pool đã có account, login trong Keychain của Claude Code không còn đ
 
 `llmx unsetup` gỡ tất cả. Config, account và lịch sử được giữ lại trong `~/.config/llmx`.
 
+Hoặc dùng script: `curl -fsSL https://raw.githubusercontent.com/ninhlee99/llmx-proxy/main/scripts/install.sh | bash` để cài, và `bash scripts/uninstall.sh` để gỡ (chỉ xoá binary trong `~/.local/bin`).
+
 ## Lệnh chính
 
 | Việc cần làm | Lệnh |
