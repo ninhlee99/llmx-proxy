@@ -17,8 +17,20 @@ pub enum Cmd {
         /// Leave ANTHROPIC_BASE_URL out of Claude Code settings
         #[arg(long)]
         no_env: bool,
+        /// Also run `llmx update` every day (launchd)
+        #[arg(long)]
+        auto_update: bool,
     },
-    /// Undo `setup` (keeps config, accounts and history)
+    /// Update llmx to the latest release
+    Update {
+        /// Only say whether a newer release is out
+        #[arg(long)]
+        check: bool,
+        /// Run by the new binary after an update
+        #[arg(long, hide = true)]
+        finish: bool,
+    },
+    /// Undo `setup`, auto-update included (keeps config, accounts and history)
     Unsetup,
     /// Write a starter config if none exists
     Init,
@@ -31,7 +43,7 @@ pub enum Cmd {
         action: Option<ServeCmd>,
     },
 
-    /// Sign a profile in: claude | codex | gemini | agy | opencode | cursor
+    /// Sign a profile in (again, if it exists): claude | codex | gemini | agy | opencode | cursor
     Login {
         tool: String,
         #[arg(long)]
@@ -42,12 +54,22 @@ pub enum Cmd {
         /// claude: skip `claude setup-token`, only ask for the token
         #[arg(long)]
         no_setup: bool,
+        /// Save the login already in place as this profile, without signing in
+        #[arg(long, conflicts_with_all = ["api_key", "no_setup", "current_as"])]
+        snapshot: bool,
+        /// Name the login already in place before signing the new one in
+        /// (asked when no profile is active; "default" otherwise)
+        #[arg(long, value_name = "NAME")]
+        current_as: Option<String>,
     },
-    /// Remove a profile
+    /// Remove a profile: `llmx logout <tool> <profile>`
     Logout {
         tool: String,
-        #[arg(long)]
-        profile: String,
+        #[arg(required_unless_present = "profile_flag")]
+        profile: Option<String>,
+        /// Same as the positional profile (older form)
+        #[arg(long = "profile", id = "profile_flag", hide = true, conflicts_with = "profile")]
+        profile_flag: Option<String>,
     },
     /// Switch now: `llmx sw <profile>` (Claude account), `llmx sw next`,
     /// or `llmx sw <tool> <profile>` (codex, gemini, agy, opencode, cursor)

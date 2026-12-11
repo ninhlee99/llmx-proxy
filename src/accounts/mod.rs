@@ -11,10 +11,16 @@ pub mod tools;
 use anyhow::Result;
 
 /// `llmx login <tool> --profile <name>`: one entry for every tool.
-pub fn login(tool: &str, profile: &str, api_key: Option<String>, no_setup: bool) -> Result<()> {
+/// `snapshot` saves the login in place instead of signing in; `current_as`
+/// names the login in place before a new sign-in replaces it.
+pub fn login(tool: &str, profile: &str, api_key: Option<String>, no_setup: bool, snapshot: bool, current_as: Option<&str>) -> Result<()> {
     match tools::get(tool)?.auth {
+        tools::Auth::ClaudeToken if snapshot || current_as.is_some() => {
+            anyhow::bail!("claude accounts are tokens from `claude setup-token`, not login files: nothing to snapshot or name")
+        }
         tools::Auth::ClaudeToken => claude::add(profile, api_key.filter(|k| k != "-"), false, !no_setup),
-        _ => profiles::login(tool, profile, api_key),
+        _ if snapshot => profiles::snapshot(tool, profile),
+        _ => profiles::login(tool, profile, api_key, current_as),
     }
 }
 
@@ -26,7 +32,7 @@ pub fn use_profile(tool: &str, profile: &str) -> Result<()> {
     }
 }
 
-/// `llmx logout <tool> --profile <name>`.
+/// `llmx logout <tool> <profile>`.
 pub fn remove(tool: &str, profile: &str) -> Result<()> {
     match tools::get(tool)?.auth {
         tools::Auth::ClaudeToken => claude::remove(profile),

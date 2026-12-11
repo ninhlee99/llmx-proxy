@@ -20,7 +20,7 @@ use crate::classify::{self, Tier};
 use crate::config::Config;
 use crate::integrations::{claude_hook, prompt_hook, slash};
 use crate::store::Store;
-use crate::{accounts, agents, daemon, paths, proxy, setup};
+use crate::{accounts, agents, daemon, paths, proxy, setup, update};
 use args::{Cli, Cmd, HookCmd, ServeCmd};
 
 pub fn main() {
@@ -32,7 +32,9 @@ pub fn main() {
 
 fn run(cli: Cli) -> Result<()> {
     match cli.cmd {
-        Cmd::Setup { no_env } => setup::setup(!no_env),
+        Cmd::Setup { no_env, auto_update } => setup::setup(!no_env, auto_update),
+        Cmd::Update { finish: true, .. } => update::finish(),
+        Cmd::Update { check, .. } => update::run(check),
         Cmd::Unsetup => setup::unsetup(),
         Cmd::Init => init(),
         Cmd::Serve { action: Some(a), .. } => match a {
@@ -48,8 +50,10 @@ fn run(cli: Cli) -> Result<()> {
             let (cfg, store) = (Config::load()?, Store::open_default()?);
             tokio::runtime::Runtime::new()?.block_on(proxy::serve(cfg, store))
         }
-        Cmd::Login { tool, profile, api_key, no_setup } => accounts::login(&tool, &profile, api_key, no_setup),
-        Cmd::Logout { tool, profile } => accounts::remove(&tool, &profile),
+        Cmd::Login { tool, profile, api_key, no_setup, snapshot, current_as } => {
+            accounts::login(&tool, &profile, api_key, no_setup, snapshot, current_as.as_deref())
+        }
+        Cmd::Logout { tool, profile, profile_flag } => accounts::remove(&tool, &profile.or(profile_flag).unwrap_or_default()),
         Cmd::Sw { first, second } => match second {
             Some(profile) => accounts::use_profile(&first, &profile),
             None if first == "next" => accounts::claude::next(),

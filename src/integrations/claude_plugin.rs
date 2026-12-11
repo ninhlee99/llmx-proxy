@@ -65,6 +65,18 @@ pub fn install() -> Result<()> {
     Ok(())
 }
 
+/// After an update: write the new plugin files and have Claude Code pick them up.
+pub fn refresh() {
+    if write_files().is_err() {
+        return;
+    }
+    let _ = Command::new("claude").args(["plugin", "marketplace", "update", "llmx"]).output();
+    let up = Command::new("claude").args(["plugin", "update", "llmx@llmx"]).output();
+    if ok(&up, "already") {
+        println!("✓ Claude Code plugin updated (run /reload-plugins in open sessions)");
+    }
+}
+
 pub fn uninstall() {
     let _ = Command::new("claude").args(["plugin", "uninstall", "llmx@llmx"]).output();
     println!("✓ Claude Code plugin removed");

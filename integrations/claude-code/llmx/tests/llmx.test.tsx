@@ -18,10 +18,15 @@ test('login without a profile says how, instead of failing in the terminal', asy
   expect(missing(['login'])).toMatch(/Usage/)
   expect(missing(['login', 'claude', '--profile', 'w'])).toBeNull()
   expect(missing(['sw', 'w'])).toBeNull()
+  expect(missing(['logout', 'claude'])).toMatch(/logout <claude.*<profile>/)
+  expect(missing(['logout', 'claude', 'ninz'])).toBeNull()
+  expect(missing(['logout', 'claude', '--profile', 'ninz'])).toBeNull()
 })
 
 test('interactive steps get the terminal', async () => {
   expect(needsTerminal(['login', 'codex', '--profile', 'w'])).toBe(true)
+  expect(needsTerminal(['login', 'codex', '--profile', 'w', '--snapshot'])).toBe(false)
+  expect(needsTerminal(['login', 'codex', '--profile', 'w', '--current-as', 'old'])).toBe(true)
   expect(needsTerminal(['login', 'cursor', '--profile', 'w', '--api-key', 'k'])).toBe(false)
   expect(needsTerminal(['api', 'groq', '--api-key', '-'])).toBe(true)
   expect(needsTerminal(['sw', 'work'])).toBe(false)

@@ -6,7 +6,7 @@ use crate::config::Config;
 use crate::integrations::{claude_env, claude_hook, claude_plugin, slash};
 use crate::{daemon, paths};
 
-pub fn setup(set_env: bool) -> Result<()> {
+pub fn setup(set_env: bool, auto_update: bool) -> Result<()> {
     // launchd, the hook and ANTHROPIC_BASE_URL all point at this binary: a
     // build folder that gets cleaned would leave Claude Code with no proxy.
     let exe = std::env::current_exe()?;
@@ -58,6 +58,11 @@ pub fn setup(set_env: bool) -> Result<()> {
     claude_plugin::install()?;
     slash::install(false)?;
 
+    // 5. Daily `llmx update`, when asked.
+    if auto_update {
+        crate::update::install_auto()?;
+    }
+
     let pct = cfg.providers.iter().find(|p| p.subscription).map(|p| p.threshold * 100.0).unwrap_or(90.0);
     println!(
         "\nNext, one per Claude account:\n  llmx login claude --profile <name>      (or /llmx login claude --profile <name> in Claude Code)\n\
@@ -74,6 +79,7 @@ pub fn unsetup() -> Result<()> {
     }
     claude_hook::uninstall()?;
     claude_plugin::uninstall();
+    crate::update::uninstall_auto();
     slash::uninstall();
     if cfg!(target_os = "macos") {
         daemon::uninstall()?;

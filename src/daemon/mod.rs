@@ -75,6 +75,19 @@ pub fn status() -> Result<()> {
     Ok(())
 }
 
+/// After an update: put the new binary behind a proxy that is running.
+pub fn restart_if_running() -> Result<()> {
+    if launchd::kickstart() {
+        println!("✓ proxy restarted on the new version");
+        return Ok(());
+    }
+    if pid::read_pid().is_some_and(pid::alive) {
+        stop()?;
+        start(false)?;
+    }
+    Ok(())
+}
+
 /// Used by wrappers: start the daemon if needed, never fail loudly.
 pub fn ensure() -> bool {
     let Ok(cfg) = Config::load() else { return false };

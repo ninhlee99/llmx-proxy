@@ -28,6 +28,7 @@ export function split(line: string): string[] {
 export function needsTerminal(args: string[]): boolean {
   const [cmd] = args
   if (cmd === 'login') {
+    if (args.includes('--snapshot')) return false
     const hasKey = args.includes('--api-key') && args[args.indexOf('--api-key') + 1] !== '-'
     return !hasKey
   }
@@ -43,8 +44,11 @@ export function redact(args: string[]): string {
 /** What a subcommand is missing, said before anything runs. */
 export function missing(args: string[]): string | null {
   const [cmd, tool] = args
-  if ((cmd === 'login' || cmd === 'logout') && (!tool || tool.startsWith('-') || !args.includes('--profile'))) {
-    return `Usage: /llmx ${cmd} <claude|codex|gemini|agy|opencode|cursor> --profile <name>`
+  if (cmd === 'login' && (!tool || tool.startsWith('-') || !args.includes('--profile'))) {
+    return 'Usage: /llmx login <claude|codex|gemini|agy|opencode|cursor> --profile <name>'
+  }
+  if (cmd === 'logout' && (!tool || tool.startsWith('-') || (!args[2] && !args.includes('--profile')))) {
+    return 'Usage: /llmx logout <claude|codex|gemini|agy|opencode|cursor> <profile>'
   }
   return null
 }

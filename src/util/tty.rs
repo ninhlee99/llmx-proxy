@@ -30,3 +30,8 @@ fn read_tty(prompt: &str, hidden: bool) -> Result<String> {
 pub fn read_secret(prompt: &str) -> Result<String> {
     read_tty(prompt, true)
 }
+
+/// Echoed (names).
+pub fn read_line(prompt: &str) -> Result<String> {
+    read_tty(prompt, false)
+}

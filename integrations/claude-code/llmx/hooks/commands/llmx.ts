@@ -3,7 +3,7 @@
 //   /llmx sw                         pick a Claude account (Esc closes)
 //   /llmx sw <profile> | next        switch now, mid-session
 //   /llmx sw <tool> <profile>        codex / gemini / agy / opencode / cursor
-//   /llmx login <tool> --profile <name>
+//   /llmx login <tool> --profile <name> [--snapshot | --current-as <name>]
 //   /llmx api <preset> --api-key <key> | --endpoint <url> --provider <name> --api-key <key>
 //   anything else is passed to the CLI as is.
 
@@ -19,7 +19,10 @@ const HELP = [
   '/llmx dash [5h|1d|7d|30d|all]      usage per account / API key / model',
   '/llmx sw [<profile>|next]           switch Claude account now',
   '/llmx sw <tool> <profile>           switch codex / gemini / agy / opencode / cursor',
-  '/llmx login <tool> --profile <name> sign a profile in',
+  '/llmx login <tool> --profile <name> sign a profile in (again, if it exists)',
+  '  … --snapshot                       save the login in place as <name>, no sign-in',
+  '  … --current-as <old>               name the login in place before signing in',
+  '/llmx logout <tool> <profile>       remove a profile',
   '/llmx api <preset> --api-key <key>  add an API key (--api-key - asks, hidden)',
   '/llmx profiles · status · route show · endpoint info · --help',
 ].join('\n')

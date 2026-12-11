@@ -21,11 +21,13 @@ pub fn subscription_provider(cfg: &Config) -> Result<String> {
         .context("no subscription provider in config (run `llmx init`)")
 }
 
+/// Add an account, or sign an existing one in again (its token is replaced).
 pub fn add(name: &str, token: Option<String>, from_stdin: bool, run_setup: bool) -> Result<()> {
     let mut cfg = Config::load()?;
     let provider = subscription_provider(&cfg)?;
-    if cfg.provider(&provider).unwrap().keys.iter().any(|k| k.id == name) {
-        bail!("account {name} exists: `llmx account rm {name}` first to replace it");
+    let existed = cfg.provider(&provider).unwrap().keys.iter().any(|k| k.id == name);
+    if existed {
+        eprintln!("→ account {name} exists: signing it in again (its token is replaced).");
     }
     let token = match (token, from_stdin) {
         (Some(t), _) => t,
@@ -57,6 +59,12 @@ pub fn add(name: &str, token: Option<String>, from_stdin: bool, run_setup: bool)
         token
     };
     let p = cfg.provider_mut(&provider)?;
+    if let Some(k) = p.keys.iter_mut().find(|k| k.id == name) {
+        k.key = key_ref;
+        cfg.save()?;
+        println!("✓ account {name} signed in again");
+        return Ok(());
+    }
     p.keys.push(Key { id: name.into(), label: name.into(), key: key_ref });
     let first = p.keys.len() == 1;
     cfg.save()?;

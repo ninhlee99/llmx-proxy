@@ -16,6 +16,7 @@ mod stats;
 mod store;
 mod translate;
 mod tui;
+mod update;
 mod util;
 
 fn main() {

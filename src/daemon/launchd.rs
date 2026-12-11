@@ -70,6 +70,11 @@ fn loaded() -> bool {
     Command::new("launchctl").args(["print", &target()]).output().map(|o| o.status.success()).unwrap_or(false)
 }
 
+/// Restart the launchd job on the binary now on disk. False if not loaded.
+pub fn kickstart() -> bool {
+    loaded() && Command::new("launchctl").args(["kickstart", "-k", &target()]).output().map(|o| o.status.success()).unwrap_or(false)
+}
+
 /// Stop the launchd job if it is loaded (used by `daemon stop`).
 pub fn bootout() {
     if loaded() {

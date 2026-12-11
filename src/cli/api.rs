@@ -110,7 +110,7 @@ fn remove(target: &str) -> Result<()> {
     };
     let p = cfg.provider_mut(name)?;
     if p.subscription {
-        bail!("{name} holds Claude accounts: use `llmx logout claude --profile <name>`");
+        bail!("{name} holds Claude accounts: use `llmx logout claude <name>`");
     }
     let removed: Vec<Key> = match key_id {
         Some(id) => {

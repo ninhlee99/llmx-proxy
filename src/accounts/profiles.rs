@@ -95,16 +95,75 @@ fn run_login(t: &Tool) -> Result<()> {
     Ok(())
 }
 
-/// Sign a new profile in, with the tool's official login.
-pub fn login(tool: &str, profile: &str, api_key: Option<String>) -> Result<()> {
+fn has_login(files: &[&str]) -> bool {
+    files.iter().any(|f| paths::home().join(f).exists())
+}
+
+fn check_name(profile: &str) -> Result<()> {
+    if profile.is_empty() || profile.starts_with('.') || profile.contains(['/', '\\']) {
+        bail!("invalid profile name {profile:?}");
+    }
+    Ok(())
+}
+
+/// `llmx login <tool> --profile <name> --snapshot`: save the login in place
+/// now as `profile` (no sign-in) and make it active.
+pub fn snapshot(tool: &str, profile: &str) -> Result<()> {
     let t = tools::get(tool)?;
+    let Auth::Files(files) = &t.auth else {
+        bail!("{tool} keeps no login files to snapshot; use `llmx login {tool} --profile {profile}`");
+    };
+    check_name(profile)?;
+    save_current(&Store::open_default()?, tool, files, profile)?;
+    println!("✓ current {tool} login saved as profile {profile} (active)");
+    Ok(())
+}
+
+/// Copy the login in place to `profile` (replacing its copy, if any) and
+/// mark it active.
+fn save_current(store: &Store, tool: &str, files: &[&str], profile: &str) -> Result<()> {
+    if !has_login(files) {
+        bail!("no {tool} login in place to save (none of {} exists)", files.join(", "));
+    }
+    // Files the login no longer has must not linger in the copy.
+    let _ = std::fs::remove_dir_all(dir(tool, profile));
+    stash(files, tool, profile)?;
+    store.kv_set(&keys::profile(tool), profile)?;
+    Ok(())
+}
+
+/// Name for the login in place before a new sign-in replaces it.
+fn name_current(store: &Store, tool: &str, files: &[&str], current_as: Option<&str>) -> Result<Option<String>> {
+    if let Some(n) = current_as {
+        return Ok(Some(n.to_string()));
+    }
+    if let Some(cur) = active(store, tool) {
+        return Ok(Some(cur));
+    }
+    if !has_login(files) {
+        return Ok(None);
+    }
+    let asked = tty::read_line(&format!("Name for your current {tool} login, kept as a profile [default]: ")).unwrap_or_default();
+    Ok(Some(if asked.is_empty() { "default".into() } else { asked }))
+}
+
+/// Sign a profile in with the tool's official login; an existing profile is
+/// signed in again (its old login is replaced once the new one lands).
+/// `current_as` names the login in place first (it is kept as that profile).
+pub fn login(tool: &str, profile: &str, api_key: Option<String>, current_as: Option<&str>) -> Result<()> {
+    let t = tools::get(tool)?;
+    check_name(profile)?;
     let store = Store::open_default()?;
-    if dir(tool, profile).exists() {
-        bail!("{tool} profile {profile} exists; pick another name or remove it with `llmx login {tool} --profile {profile} --remove`");
+    let existed = dir(tool, profile).exists();
+    if existed {
+        eprintln!("→ {tool} profile {profile} exists: signing it in again.");
     }
     match &t.auth {
         Auth::ClaudeToken => unreachable!("claude is handled by accounts::claude"),
         Auth::ApiKeyEnv(var) => {
+            if current_as.is_some() {
+                bail!("--current-as is for tools with login files; {tool} profiles are API keys");
+            }
             let key = match api_key {
                 Some(k) if k != "-" => k,
                 _ => tty::read_secret(&format!("{} API key for profile {profile} (hidden; it is passed as {var}): ", t.name))?,
@@ -122,22 +181,36 @@ pub fn login(tool: &str, profile: &str, api_key: Option<String>) -> Result<()> {
             }
         }
         Auth::Files(files) => {
-            // Keep the login in place now under its profile (or "default").
-            let current = active(&store, tool).unwrap_or_else(|| "default".into());
-            if stash(files, tool, &current)? > 0 && active(&store, tool).is_none() {
-                store.kv_set(&keys::profile(tool), &current)?;
-                eprintln!("  (your existing {tool} login is kept as profile \"{current}\")");
+            // Keep the login in place now under its profile.
+            // When it is the profile being signed in again, this copy is the
+            // fallback if the new sign-in fails.
+            let current = name_current(&store, tool, files, current_as)?;
+            if let Some(cur) = &current {
+                check_name(cur)?;
+                if has_login(files) {
+                    let was = active(&store, tool);
+                    save_current(&store, tool, files, cur)?;
+                    if was.as_deref() != Some(cur.as_str()) && cur != profile {
+                        eprintln!("  (your existing {tool} login is kept as profile \"{cur}\")");
+                    }
+                } else if current_as.is_some() {
+                    bail!("no {tool} login in place to name; drop --current-as");
+                }
             }
             // Log out locally so the tool asks to sign in.
             for f in *files {
                 let _ = std::fs::remove_file(paths::home().join(f));
             }
             let res = run_login(t);
-            let got = stash(files, tool, profile).unwrap_or(0);
-            if res.is_err() || got == 0 {
+            if res.is_ok() && has_login(files) {
                 let _ = std::fs::remove_dir_all(dir(tool, profile));
-                if dir(tool, &current).exists() {
-                    restore(files, tool, &current)?;
+                stash(files, tool, profile)?;
+            } else {
+                if !existed && current.as_deref() != Some(profile) {
+                    let _ = std::fs::remove_dir_all(dir(tool, profile));
+                }
+                if let Some(cur) = current.filter(|c| dir(tool, c).exists()) {
+                    restore(files, tool, &cur)?;
                 }
                 res?;
                 bail!("no {tool} login was saved (the files did not appear); your previous login is back in place");
@@ -145,7 +218,7 @@ pub fn login(tool: &str, profile: &str, api_key: Option<String>) -> Result<()> {
         }
     }
     store.kv_set(&keys::profile(tool), profile)?;
-    println!("✓ {tool} profile {profile} signed in and active");
+    println!("✓ {tool} profile {profile} {} and active", if existed { "signed in again" } else { "signed in" });
     Ok(())
 }
 
