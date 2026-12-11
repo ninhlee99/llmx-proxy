@@ -9,10 +9,23 @@ Mỗi lệnh có hai cách gọi, cùng cú pháp:
 
 ## Cài đặt
 
+Cài bằng một lệnh, chỉ tải về một file binary đã build sẵn (macOS, Intel):
+
 ```sh
-cargo install --path .   # bắt buộc: setup từ chối chạy binary nằm trong target/
+mkdir -p ~/.local/bin && curl -fsSL https://github.com/ninhlee99/llmx-proxy/releases/latest/download/llmx-darwin-x86_64 -o ~/.local/bin/llmx && chmod +x ~/.local/bin/llmx
+```
+
+Đảm bảo `~/.local/bin` có trong `PATH`, rồi chạy:
+
+```sh
 llmx setup               # daemon (launchd), hook, ANTHROPIC_BASE_URL, plugin /llmx
 llmx login claude --profile <tên>   # chạy cho từng account, kể cả account đang dùng
+```
+
+Muốn build từ mã nguồn thay vì tải binary:
+
+```sh
+cargo install --path .   # setup từ chối chạy binary nằm trong target/, nên cần cài vào PATH
 ```
 
 Khi pool đã có account, login trong Keychain của Claude Code không còn được dùng để gọi model nữa.
