@@ -1,4 +1,4 @@
-//! Background proxy: `llmx serve --daemon`, `llmx daemon stop|status|restart|install|uninstall|logs`.
+//! Background proxy: `llmx serve --daemon` and `llmx serve stop|status|restart|install|uninstall|logs`.
 
 mod health;
 mod launchd;

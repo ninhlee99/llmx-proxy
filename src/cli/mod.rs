@@ -21,7 +21,7 @@ use crate::config::Config;
 use crate::integrations::{claude_hook, prompt_hook, slash};
 use crate::store::Store;
 use crate::{accounts, agents, daemon, paths, proxy, setup};
-use args::{Cli, Cmd, DaemonCmd, HookCmd};
+use args::{Cli, Cmd, HookCmd, ServeCmd};
 
 pub fn main() {
     if let Err(e) = run(Cli::parse()) {
@@ -35,19 +35,19 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Setup { no_env } => setup::setup(!no_env),
         Cmd::Unsetup => setup::unsetup(),
         Cmd::Init => init(),
-        Cmd::Serve { daemon: true } => daemon::start(false),
-        Cmd::Serve { daemon: false } => {
+        Cmd::Serve { action: Some(a), .. } => match a {
+            ServeCmd::Stop => daemon::stop(),
+            ServeCmd::Restart => daemon::stop().and_then(|_| daemon::start(false)),
+            ServeCmd::Status => daemon::status(),
+            ServeCmd::Install => daemon::install(),
+            ServeCmd::Uninstall => daemon::uninstall(),
+            ServeCmd::Logs { n } => daemon::logs(n),
+        },
+        Cmd::Serve { daemon: true, action: None } => daemon::start(false),
+        Cmd::Serve { daemon: false, action: None } => {
             let (cfg, store) = (Config::load()?, Store::open_default()?);
             tokio::runtime::Runtime::new()?.block_on(proxy::serve(cfg, store))
         }
-        Cmd::Daemon(d) => match d {
-            DaemonCmd::Stop => daemon::stop(),
-            DaemonCmd::Restart => daemon::stop().and_then(|_| daemon::start(false)),
-            DaemonCmd::Status => daemon::status(),
-            DaemonCmd::Install => daemon::install(),
-            DaemonCmd::Uninstall => daemon::uninstall(),
-            DaemonCmd::Logs { n } => daemon::logs(n),
-        },
         Cmd::Login { tool, profile, api_key, no_setup } => accounts::login(&tool, &profile, api_key, no_setup),
         Cmd::Logout { tool, profile } => accounts::remove(&tool, &profile),
         Cmd::Sw { first, second } => match second {

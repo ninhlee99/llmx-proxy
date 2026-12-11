@@ -50,7 +50,7 @@ pub fn setup(set_env: bool) -> Result<()> {
                 }
             }
         } else {
-            println!("⚠ proxy not answering: ANTHROPIC_BASE_URL not set, Claude Code keeps working directly. See `llmx daemon logs`.");
+            println!("⚠ proxy not answering: ANTHROPIC_BASE_URL not set, Claude Code keeps working directly. See `llmx serve logs`.");
         }
     }
 

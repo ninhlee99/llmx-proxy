@@ -22,15 +22,14 @@ pub enum Cmd {
     Unsetup,
     /// Write a starter config if none exists
     Init,
-    /// Run the proxy in the foreground (`--daemon`: in the background)
+    /// Run the proxy in the foreground; `--daemon` runs it in the background; subcommands manage the background proxy
     Serve {
         /// Start in the background instead of the foreground
         #[arg(long)]
         daemon: bool,
+        #[command(subcommand)]
+        action: Option<ServeCmd>,
     },
-    /// Background proxy
-    #[command(subcommand)]
-    Daemon(DaemonCmd),
 
     /// Sign a profile in: claude | codex | gemini | agy | opencode | cursor
     Login {
@@ -152,7 +151,7 @@ pub struct ApiArgs {
 }
 
 #[derive(Subcommand)]
-pub enum DaemonCmd {
+pub enum ServeCmd {
     Stop,
     Restart,
     Status,
