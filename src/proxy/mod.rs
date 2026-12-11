@@ -21,6 +21,7 @@
 //!   record.rs      usage rows written when a response ends
 //!   pipe.rs        streaming the upstream body back to the client
 //!   response.rs    error / failure responses
+//!   offline.rs     holding requests until the network comes back
 //!   messages.rs    POST /v1/messages, /api/v1/messages (Anthropic format)
 //!   openai.rs      POST /api/v1/chat/completions (OpenAI format)
 //!   external.rs    /api/v1: models, doc, unknown paths
@@ -32,6 +33,7 @@ mod external;
 mod forward;
 mod limits;
 mod messages;
+mod offline;
 mod openai;
 mod origin;
 mod passthrough;
@@ -79,6 +81,7 @@ pub async fn serve(cfg: Config, store: Store) -> Result<()> {
         anyhow::bail!("refusing to listen on {addr}: llmx has no auth, so it listens on this machine only (127.0.0.1)");
     }
     let app = App::new(cfg, store)?;
+    tokio::spawn(offline::watch_wake(app.clone()));
     let listener = tokio::net::TcpListener::bind(addr).await?;
     eprintln!("llmx: listening on http://{addr}");
     axum::serve(listener, router(app)).with_graceful_shutdown(shutdown()).await?;

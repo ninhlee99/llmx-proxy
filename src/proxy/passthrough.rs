@@ -11,7 +11,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
 use super::app::App;
-use super::forward;
+use super::{forward, offline};
 use super::origin::{self, Origin};
 use super::response;
 use super::routing::{self, Candidate};
@@ -55,7 +55,17 @@ pub async fn handle(State(app): State<Arc<App>>, method: Method, uri: Uri, heade
     if app.config().server.log_headers {
         eprintln!("llmx: passthrough {} {} via {}/{}", method, uri.path(), c.provider.name, c.account);
     }
-    let send = app.client.request(m, url).headers(hdrs).body(body).send().await;
+    let mut hold = offline::Hold::new(cfg.server.offline_wait_secs, format!("passthrough {}", uri.path()));
+    let send = loop {
+        let req = app.client().request(m.clone(), &url).headers(hdrs.clone()).body(body.clone());
+        match offline::send(req, app.reset_signal()).await {
+            Err(offline::SendError::Network(e)) if hold.wait(&e).await => continue,
+            Err(offline::SendError::Network(e)) => break Err(e),
+            Err(offline::SendError::Other(e)) => break Err(e.to_string()),
+            Ok(r) => break Ok(r),
+        }
+    };
+    hold.resumed();
     match send {
         Ok(resp) => {
             let status = resp.status();

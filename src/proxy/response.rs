@@ -25,12 +25,16 @@ pub struct Failure {
 }
 
 impl Failure {
-    pub fn unreachable(e: &reqwest::Error) -> Self {
+    pub fn unreachable(e: impl std::fmt::Display) -> Self {
         Failure {
             status: StatusCode::BAD_GATEWAY,
             headers: HeaderMap::new(),
             body: Bytes::from(json!({"type":"error","error":{"type":"api_error","message":format!("llmx: upstream unreachable: {e}")}}).to_string()),
         }
+    }
+    /// The body as text, for logs.
+    pub fn message(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
     }
     pub fn into_response(self) -> Response {
         let mut r = Response::new(Body::from(self.body));

@@ -35,6 +35,10 @@ const SSE_OK: &str = "event: message_start\ndata: {\"type\":\"message_start\",\"
 ///   sk-ant-oat-*       -> 200 SSE; /api/oauth/usage -> 403 (scope)
 ///   Bearer or-key      -> OpenAI stream
 async fn upstream(seen: Seen) -> SocketAddr {
+    upstream_on(seen, tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap())
+}
+
+fn upstream_on(seen: Seen, l: tokio::net::TcpListener) -> SocketAddr {
     let app = axum::Router::new().fallback(any(move |uri: Uri, h: HeaderMap, body: Bytes| {
         let seen = seen.clone();
         async move {
@@ -76,7 +80,6 @@ async fn upstream(seen: Seen) -> SocketAddr {
             r
         }
     }));
-    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = l.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
     addr
@@ -92,6 +95,7 @@ fn provider(name: &str, kind: Kind, base: &str, subscription: bool, keys: Vec<Ke
 
 struct Env {
     proxy: String,
+    app: Arc<App>,
     store: Store,
     seen: Seen,
     _dir: tempfile::TempDir,
@@ -106,8 +110,9 @@ async fn start(make: impl FnOnce(&str) -> Config) -> Env {
     let app = App::new(make(&up), store.clone()).unwrap();
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let proxy = format!("http://{}", l.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(l, router(app)).await.unwrap() });
-    Env { proxy, store, seen, _dir: dir }
+    let served = app.clone();
+    tokio::spawn(async move { axum::serve(l, router(served)).await.unwrap() });
+    Env { proxy, store, seen, app, _dir: dir }
 }
 
 fn pool(up: &str, secrets: &[(&str, &str)]) -> Config {
@@ -364,4 +369,130 @@ async fn a_429_with_no_reset_backs_off_longer_each_time() {
         waits.push(env.store.cooldown("x", "k").unwrap().unwrap().until - crate::store::now());
     }
     assert!(waits[0] <= 600 && waits[1] > waits[0] && waits[2] >= waits[1], "{waits:?}");
+}
+
+/// A pool whose upstream is down (nothing listening yet): the port to bring it up on later.
+async fn offline_env() -> (Env, SocketAddr, Seen) {
+    let free = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = free.local_addr().unwrap();
+    drop(free);
+    let env = start(|_| pool(&format!("http://{addr}"), &[("a", "sk-ant-oat-a"), ("b", "sk-ant-oat-b")])).await;
+    (env, addr, Arc::default())
+}
+
+#[tokio::test]
+async fn offline_requests_wait_for_the_network_instead_of_failing() {
+    let (env, addr, seen) = offline_env().await;
+    let back = seen.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+        upstream_on(back, tokio::net::TcpListener::bind(addr).await.unwrap());
+    });
+    let r = claude_code_call(&env.proxy).await;
+    assert_eq!(r.status(), 200);
+    assert!(r.text().await.unwrap().contains("message_stop"));
+    assert_eq!(seen.lock().unwrap().len(), 1, "sent once, when the network was back");
+    // Offline is not the accounts' fault: none is cooled down.
+    assert!(env.store.cooldowns().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_held_request_the_client_gave_up_on_is_never_sent() {
+    let (env, addr, seen) = offline_env().await;
+    let c = reqwest::Client::builder().timeout(std::time::Duration::from_millis(1500)).build().unwrap();
+    let r = c.post(format!("{}/v1/messages", env.proxy)).header("content-type", "application/json").body(BODY).send().await;
+    assert!(r.is_err(), "client timed out while the proxy waited");
+    upstream_on(seen.clone(), tokio::net::TcpListener::bind(addr).await.unwrap());
+    // Past the proxy's next retries (1s, 2s, 4s).
+    tokio::time::sleep(std::time::Duration::from_secs(8)).await;
+    assert!(seen.lock().unwrap().is_empty(), "abandoned request was sent anyway");
+}
+
+#[tokio::test]
+async fn an_unreachable_host_still_fails_over_when_another_answers() {
+    let free = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let dead = format!("http://{}", free.local_addr().unwrap());
+    drop(free);
+    let env = start(|up| {
+        let mut c = pool(&dead, &[("a", "sk-ant-oat-a")]);
+        c.providers.push(provider("x", Kind::Openai, &format!("{up}/v1"), false, vec![key("k", "or-key")]));
+        c.routing.hard = vec!["x/m".into()];
+        c
+    })
+    .await;
+    let r = claude_code_call(&env.proxy).await;
+    assert_eq!(r.status(), 200);
+    assert!(env.store.cooldown("claude", "a").unwrap().is_some(), "dead host cooled down as before");
+}
+
+/// Raw upstream whose first connection hangs, the way one opened before the
+/// machine slept does: before the response (`midstream` false) or after the
+/// first event. Later connections answer normally.
+async fn hanging_upstream(midstream: bool) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    tokio::spawn(async move {
+        let mut first = true;
+        loop {
+            let (mut sock, _) = l.accept().await.unwrap();
+            let hang = std::mem::take(&mut first);
+            tokio::spawn(async move {
+                let mut req = vec![];
+                let mut buf = [0u8; 8192];
+                while !String::from_utf8_lossy(&req).contains("\"messages\"") {
+                    let n = sock.read(&mut buf).await.unwrap();
+                    if n == 0 {
+                        return;
+                    }
+                    req.extend_from_slice(&buf[..n]);
+                }
+                if hang {
+                    if midstream {
+                        let ev = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":1}}}\n\n";
+                        let head = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n";
+                        sock.write_all(format!("{head}{:x}\r\n{ev}\r\n", ev.len()).as_bytes()).await.unwrap();
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(600)).await;
+                    return;
+                }
+                let head = format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", SSE_OK.len());
+                sock.write_all(format!("{head}{SSE_OK}").as_bytes()).await.unwrap();
+            });
+        }
+    });
+    format!("http://{addr}")
+}
+
+#[tokio::test]
+async fn waking_from_sleep_cuts_a_hung_stream_so_the_client_retries() {
+    use futures::StreamExt;
+    let up = hanging_upstream(true).await;
+    let env = start(|_| pool(&up, &[("a", "sk-ant-oat-a")])).await;
+    let r = claude_code_call(&env.proxy).await;
+    assert_eq!(r.status(), 200);
+    let mut body = r.bytes_stream();
+    assert!(body.next().await.unwrap().unwrap().starts_with(b"event: message_start"));
+    env.app.network_reset();
+    let end = tokio::time::timeout(std::time::Duration::from_secs(2), body.next()).await.expect("stream still hung after the reset");
+    assert!(!matches!(end, Some(Ok(_))), "cut, not more data: {end:?}");
+    // Claude Code's retry goes out on a fresh connection and succeeds.
+    let r = claude_code_call(&env.proxy).await;
+    assert_eq!(r.status(), 200);
+    assert!(r.text().await.unwrap().contains("message_stop"));
+}
+
+#[tokio::test]
+async fn waking_from_sleep_resends_a_request_still_waiting_for_its_answer() {
+    let up = hanging_upstream(false).await;
+    let env = start(|_| pool(&up, &[("a", "sk-ant-oat-a")])).await;
+    let app = env.app.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        app.network_reset();
+    });
+    let r = tokio::time::timeout(std::time::Duration::from_secs(5), claude_code_call(&env.proxy)).await.expect("request hung after the reset");
+    assert_eq!(r.status(), 200);
+    assert!(r.text().await.unwrap().contains("message_stop"));
+    assert!(env.store.cooldowns().unwrap().is_empty());
 }

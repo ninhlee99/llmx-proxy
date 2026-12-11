@@ -62,3 +62,5 @@ Chạy cùng proxy, chỉ trên máy này. Dùng API-key provider, không dùng 
 ### Proxy
 
 `setup` đã chạy proxy nền. Quản lý: `llmx serve status|stop|restart|logs`.
+
+Khi mất mạng (gập máy, đổi Wi-Fi), request được giữ lại và tự gửi lại khi có mạng, không báo lỗi về phiên và không khoá account. Giới hạn thời gian chờ: `offline_wait_secs` trong `[server]` (mặc định `0` = chờ tới khi có mạng).

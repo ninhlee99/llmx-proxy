@@ -86,6 +86,10 @@ pub struct Server {
     /// Log incoming header names (never values) for diagnostics.
     #[serde(default)]
     pub log_headers: bool,
+    /// How long a request waits for the network to come back (machine
+    /// offline, lid closed, Wi-Fi switching) before failing. 0 = no limit.
+    #[serde(default = "default_offline_wait")]
+    pub offline_wait_secs: u64,
 }
 fn default_listen() -> String {
     "127.0.0.1:8787".into()
@@ -93,9 +97,12 @@ fn default_listen() -> String {
 fn default_timeout() -> u64 {
     900
 }
+fn default_offline_wait() -> u64 {
+    0
+}
 impl Default for Server {
     fn default() -> Self {
-        Self { listen: default_listen(), upstream_timeout_secs: default_timeout(), log_headers: false }
+        Self { listen: default_listen(), upstream_timeout_secs: default_timeout(), log_headers: false, offline_wait_secs: default_offline_wait() }
     }
 }
 

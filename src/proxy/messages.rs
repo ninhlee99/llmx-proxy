@@ -14,7 +14,7 @@ use super::app::App;
 use super::response::{self, Failure};
 use super::routing::{self, Candidate};
 use super::origin::{self, Origin};
-use super::{forward, limits, pipe, record};
+use super::{forward, limits, offline, pipe, record};
 use crate::config::Kind;
 use crate::store::keys;
 use crate::translate;
@@ -56,24 +56,60 @@ async fn serve(app: Arc<App>, origin: Origin, method: Method, uri: Uri, headers:
     let path = uri.path_and_query().map(|x| x.as_str()).unwrap_or("/v1/messages").to_string();
     let ctx = Ctx { app: &app, origin: &origin, headers: &headers, body: &body, json: json_body.as_ref(), model: &model, path: &path };
 
-    let mut last: Option<Failure> = None;
-    for c in cands {
-        // A failure above may have cooled this API key too (its whole
-        // provider). Claude accounts keep their place: the last resort is one.
-        if !c.provider.subscription && !routing::available(&app.store, &c.provider, &c.account) {
-            continue;
+    let mut hold = offline::Hold::new(cfg.server.offline_wait_secs, format!("{} {}", origin.label(), uri.path()));
+    loop {
+        let mut last: Option<Failure> = None;
+        let mut answered = false;
+        // Network errors in this pass: (candidate, error). A host that failed
+        // is not tried again with another account in the same pass.
+        let mut down: Vec<(&Candidate, Failure)> = vec![];
+        for c in &cands {
+            // A failure above may have cooled this API key too (its whole
+            // provider). Claude accounts keep their place: the last resort is one.
+            if !c.provider.subscription && !routing::available(&app.store, &c.provider, &c.account) {
+                continue;
+            }
+            if down.iter().any(|(d, _)| d.provider.base_url == c.provider.base_url) {
+                continue;
+            }
+            match ctx.try_candidate(c).await {
+                Attempt::Done(r) => {
+                    // An upstream answered, so the hosts that did not are down.
+                    for (c, _) in down {
+                        limits::on_unreachable(&app.store, c);
+                    }
+                    hold.resumed();
+                    return r;
+                }
+                Attempt::Next(f) => {
+                    answered |= f.is_some();
+                    last = f.or(last);
+                }
+                Attempt::Unreachable(f) => down.push((c, f)),
+            }
         }
-        match ctx.try_candidate(&c).await {
-            Attempt::Done(r) => return r,
-            Attempt::Next(f) => last = f.or(last),
+        if answered || down.is_empty() {
+            // Some upstream answered: the network is up, so the hosts that
+            // did not are down. Cool them down and fail over as before.
+            for (c, f) in down {
+                limits::on_unreachable(&app.store, c);
+                last = last.or(Some(f));
+            }
+            return last.map(Failure::into_response).unwrap_or_else(|| response::all_limited(&app.store, &cfg));
+        }
+        let err = down.swap_remove(0).1;
+        // No upstream answered: this machine is offline. Wait, then try again.
+        if !hold.wait(&err.message()).await {
+            return err.into_response();
         }
     }
-    last.map(Failure::into_response).unwrap_or_else(|| response::all_limited(&app.store, &cfg))
 }
 
 enum Attempt {
     Done(Response),
     Next(Option<Failure>),
+    /// No HTTP answer: DNS, connect, reset, timeout.
+    Unreachable(Failure),
 }
 
 struct Ctx<'a> {
@@ -122,9 +158,11 @@ impl Ctx<'_> {
             }
         };
         let Some((url, payload)) = self.request_for(c, &target_model) else { return Attempt::Next(None) };
-        let resp = match self.app.client.post(&url).headers(hdrs).body(payload).send().await {
+        let reset = self.app.reset_signal();
+        let resp = match offline::send(self.app.client().post(&url).headers(hdrs).body(payload), reset.clone()).await {
             Ok(r) => r,
-            Err(e) => {
+            Err(offline::SendError::Network(e)) => return Attempt::Unreachable(Failure::unreachable(&e)),
+            Err(offline::SendError::Other(e)) => {
                 eprintln!("llmx: {}/{} unreachable: {e}", c.provider.name, c.account);
                 limits::on_unreachable(store, c);
                 return Attempt::Next(Some(Failure::unreachable(&e)));
@@ -160,9 +198,9 @@ impl Ctx<'_> {
         }
         let rec = record::Recorder::new(store, row);
         Attempt::Done(match c.provider.kind {
-            Kind::Anthropic => pipe::anthropic(resp, rec),
+            Kind::Anthropic => pipe::anthropic(resp, reset, rec),
             Kind::Openai if self.json.and_then(|b| b.get("stream")).and_then(Value::as_bool).unwrap_or(false) => {
-                pipe::openai_as_anthropic(resp, &target_model, rec)
+                pipe::openai_as_anthropic(resp, &target_model, reset, rec)
             }
             Kind::Openai => {
                 let v: Value = resp.json().await.unwrap_or(json!({}));
