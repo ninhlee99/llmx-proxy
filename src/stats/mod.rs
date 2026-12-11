@@ -142,12 +142,17 @@ pub fn build(cfg: &Config, store: &Store, window: &str) -> Result<Stats> {
             ensure(&mut groups, &p.name, &k.display());
         }
     }
-    for r in rows {
+    // Subscription providers show only accounts in the pool; usage from other
+    // labels (e.g. `login-*` from a Claude Code login) is not listed.
+    let in_pool = |provider: &str, account: &str| {
+        cfg.provider(provider).is_none_or(|p| !p.subscription || p.keys.iter().any(|k| k.display() == account))
+    };
+    for r in rows.into_iter().filter(|r| in_pool(&r.provider, &r.account)) {
         let i = ensure(&mut groups, &r.provider, &r.account);
         groups[i].totals.add(&r);
         groups[i].rows.push(r);
     }
-    for c in store.cooldowns()? {
+    for c in store.cooldowns()?.into_iter().filter(|c| in_pool(&c.provider, &c.account)) {
         ensure(&mut groups, &c.provider, &c.account);
     }
     let mut totals = Totals::default();
