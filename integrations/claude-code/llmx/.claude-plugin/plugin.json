@@ -1,0 +1,6 @@
+{
+  "name": "llmx",
+  "version": "0.1.0",
+  "description": "One command, /llmx: sw (switch Claude account mid-session), dash (usage per account, key and model), login, api",
+  "types": "./types/index.d.ts"
+}

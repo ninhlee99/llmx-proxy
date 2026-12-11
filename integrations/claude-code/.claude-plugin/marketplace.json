@@ -1,0 +1,13 @@
+{
+  "name": "llmx",
+  "owner": {
+    "name": "llmx"
+  },
+  "plugins": [
+    {
+      "name": "llmx",
+      "source": "./llmx",
+      "description": "/llmx sw <profile> switches Claude account mid-session; /llmx dash shows usage"
+    }
+  ]
+}
