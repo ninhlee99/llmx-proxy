@@ -1,14 +1,14 @@
-// /llmx dash: one block per account / API key, one line per model.
+// /llmx stats: one block per account / API key, one line per model.
 
 import type { On } from 'claude-code'
 
 import type { Group } from '../../types'
 import { refresh } from '../lib/cli'
 import { ago, bar, clock, human, lpad, meterTone, pad, pct, statusText, tone } from '../lib/format'
-import { DASH, patchView, readView, WINDOWS } from '../lib/state'
+import { STATS, patchView, readView, WINDOWS } from '../lib/state'
 
-export function registerDashboard(on: On) {
-  on('ui.render', { component: 'Pane', requestId: DASH }, async ($, e) => {
+export function registerStats(on: On) {
+  on('ui.render', { component: 'Pane', requestId: STATS }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     const v = await readView($)
     const cols = Math.max(40, e.props.bodyColumns ?? 100)
@@ -80,7 +80,6 @@ export function registerDashboard(on: On) {
                   {'    '}
                   {pad(r.model, modelW)} {lpad(String(r.requests), 6)} {lpad(human(r.input), 8)} {lpad(human(r.output), 8)}{' '}
                   {lpad(human(r.cache_read), 8)} {lpad(human(r.cache_write), 8)} {lpad(ago(r.last_used), 5)}
-                  {r.errors > 0 ? <Text color="error">  {r.errors} err</Text> : ''}
                 </Text>
               ))}
             </Box>

@@ -37,10 +37,3 @@ export const statusText = (g: Group) =>
     : g.status === 'near'
       ? 'near limit'
       : 'ok'
-
-/** The window names /usage uses, for a meter name ("5h", "7d", "7d_opus"). */
-export const meterLabel = (name: string) => {
-  const [base, model] = name.split('_')
-  const what = base === '5h' ? 'Current session' : base === '7d' ? 'Current week' : name
-  return model ? `${what} (${model[0]!.toUpperCase()}${model.slice(1)})` : base === '7d' ? `${what} (all models)` : what
-}

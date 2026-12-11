@@ -29,11 +29,15 @@ export async function runInTerminal($: EngineInterface, args: string[]) {
   return r.exitCode === 0
 }
 
-/** Reloads the numbers the panes draw. */
-export async function refresh($: EngineInterface) {
+/**
+ * Reloads the numbers the panes draw. With `probe`, every Claude account's
+ * live limits are fetched first (one 1-token call each).
+ */
+export async function refresh($: EngineInterface, opts: { probe?: boolean } = {}) {
   const { window } = await readView($)
   try {
-    const r = await $.process.run([bin, 'stats', '--json', '--window', window], { timeoutMs: 15000 })
+    const args = ['stats', window, '--json', ...(opts.probe ? [] : ['--no-probe'])]
+    const r = await $.process.run([bin, ...args], { timeoutMs: opts.probe ? 25000 : 15000 })
     if (r.exitCode !== 0) throw new Error(r.stderr.trim() || `llmx exited ${r.exitCode}`)
     const stats = JSON.parse(r.stdout) as Stats
     await patchView($, { stats, error: null })

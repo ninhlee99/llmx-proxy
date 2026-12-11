@@ -1,10 +1,8 @@
 // llmx plugin for Claude Code: one command, /llmx.
 //   commands/llmx.ts      /llmx subcommands (same words as the CLI)
 //   commands/args.ts      argument splitting, redaction, terminal handover
-//   panes/dashboard.tsx   /llmx dash
+//   panes/stats.tsx       /llmx stats
 //   panes/accounts.tsx    /llmx sw
-//   commands/usage.ts     /usage shows the pool accounts (/usage login = original)
-//   panes/usage.tsx       that view
 //   lib/cli.ts            calls to the llmx binary
 //   lib/state.ts          state the panes draw
 //   lib/format.ts         formatting helpers
@@ -12,11 +10,9 @@
 import type { Register } from 'claude-code'
 
 import { registerCommand, spec } from './commands/llmx'
-import { registerUsage } from './commands/usage'
 import { locate, refresh } from './lib/cli'
 import { registerAccounts } from './panes/accounts'
-import { registerDashboard } from './panes/dashboard'
-import { registerUsagePane } from './panes/usage'
+import { registerStats } from './panes/stats'
 
 // Panes currently open: refreshed every few seconds while any is.
 const open = new Set<string>()
@@ -25,8 +21,12 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await locate($)
     await $.command.register(spec)
+    // While a pane is open: redraw every 4s, live Claude limits every 30s.
+    let ticks = 0
     $.clock.every(4000, () => {
-      if (open.size > 0) void refresh($)
+      if (open.size === 0) return
+      ticks = (ticks + 1) % 8
+      void refresh($, { probe: ticks === 0 })
     })
     return next(e)
   })
@@ -37,8 +37,6 @@ export const register: Register = on => {
   }).catch(($, e, next) => (next.called ? undefined : next(e)))
 
   registerCommand(on, open)
-  registerDashboard(on)
+  registerStats(on)
   registerAccounts(on)
-  registerUsage(on, open)
-  registerUsagePane(on)
 }

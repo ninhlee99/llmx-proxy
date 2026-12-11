@@ -1,26 +1,23 @@
 //! Command dispatch. Each group of commands lives in its own file:
 //!   args.rs         the grammar
 //!   api.rs          llmx api (providers + keys)
-//!   endpoint.rs     llmx endpoint (external API)
-//!   config_cmds.rs  llmx provider | limit | route | cooldown
-//!   info.rs         llmx status | stats | dash
-//!   launch.rs       llmx claude | launch
+//!   config_cmds.rs  llmx threshold | route | cooldown
+//!   info.rs         llmx stats
+//!   launch.rs       llmx launch
 
 mod api;
 mod args;
 mod config_cmds;
-mod endpoint;
 mod info;
 mod launch;
 
 use anyhow::Result;
 use clap::Parser;
 
-use crate::classify::{self, Tier};
 use crate::config::Config;
 use crate::integrations::{claude_hook, prompt_hook, slash};
 use crate::store::Store;
-use crate::{accounts, agents, daemon, paths, proxy, setup, update};
+use crate::{accounts, daemon, proxy, setup, update};
 use args::{Cli, Cmd, HookCmd, ServeCmd};
 
 pub fn main() {
@@ -36,7 +33,6 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Update { finish: true, .. } => update::finish(),
         Cmd::Update { check, .. } => update::run(check),
         Cmd::Unsetup => setup::unsetup(),
-        Cmd::Init => init(),
         Cmd::Serve { action: Some(a), .. } => match a {
             ServeCmd::Stop => daemon::stop(),
             ServeCmd::Restart => daemon::stop().and_then(|_| daemon::start(false)),
@@ -62,18 +58,10 @@ fn run(cli: Cli) -> Result<()> {
         },
         Cmd::Profiles => accounts::list_all(),
         Cmd::Api(a) => api::run(a),
-        Cmd::Endpoint(e) => endpoint::run(e),
-        Cmd::Provider(c) => config_cmds::provider(c),
-        Cmd::Limit(c) => config_cmds::limit(c),
+        Cmd::Threshold { args } => config_cmds::threshold(&args),
         Cmd::Route(c) => config_cmds::route(c),
         Cmd::Cooldown(c) => config_cmds::cooldown(c),
-        Cmd::Status => info::status(),
-        Cmd::Stats { window, json } => info::stats(&window, json),
-        Cmd::Dash { window, plain } => info::dashboard(&window, plain),
-        Cmd::Classify { text } => {
-            println!("{}", serde_json::to_string_pretty(&classify::classify(&text.join(" ")))?);
-            Ok(())
-        }
+        Cmd::Stats { window, plain, json, no_probe } => info::stats(&window, plain, json, !no_probe),
         Cmd::Hook(h) => match h {
             HookCmd::Prompt => {
                 prompt_hook::run();
@@ -83,21 +71,6 @@ fn run(cli: Cli) -> Result<()> {
             HookCmd::Uninstall => claude_hook::uninstall(),
         },
         Cmd::Integrations { dry_run } => slash::install(dry_run),
-        Cmd::Run { tier, agent, task } => {
-            let code = agents::run(&task.join(" "), tier.as_deref().and_then(Tier::parse), agent.as_deref())?;
-            std::process::exit(code)
-        }
-        Cmd::Claude { args } => launch::claude(args),
         Cmd::Launch { tool, args } => launch::tool(&tool, args),
     }
-}
-
-fn init() -> Result<()> {
-    if paths::config_file().exists() {
-        println!("config already at {}", paths::config_file().display());
-    } else {
-        Config::starter().save()?;
-        println!("✓ wrote {}", paths::config_file().display());
-    }
-    Ok(())
 }

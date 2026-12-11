@@ -1,5 +1,5 @@
 // /llmx <subcommand>: the same words as the llmx CLI in a terminal.
-//   /llmx dash [5h|1d|7d|30d|all]   usage pane (Esc closes)
+//   /llmx [stats] [5h|1d|7d|30d|all] limits + usage pane (Esc closes)
 //   /llmx sw                         pick a Claude account (Esc closes)
 //   /llmx sw <profile> | next        switch now, mid-session
 //   /llmx sw <tool> <profile>        codex / gemini / agy / opencode / cursor
@@ -10,13 +10,13 @@
 import type { EngineInterface, On } from 'claude-code'
 
 import { refresh, run, runInTerminal, switchTo } from '../lib/cli'
-import { DASH, isWindow, patchView, SW } from '../lib/state'
+import { STATS, isWindow, patchView, SW } from '../lib/state'
 import { missing, needsTerminal, redact, split } from './args'
 
 export const NAME = 'llmx'
 
 const HELP = [
-  '/llmx dash [5h|1d|7d|30d|all]      usage per account / API key / model',
+  '/llmx [stats] [5h|1d|7d|30d|all]   limits + usage per account / API key / model',
   '/llmx sw [<profile>|next]           switch Claude account now',
   '/llmx sw <tool> <profile>           switch codex / gemini / agy / opencode / cursor',
   '/llmx login <tool> <profile>       sign a profile in (again, if it exists)',
@@ -24,18 +24,18 @@ const HELP = [
   '  … --current-as <old>               name the login in place before signing in',
   '/llmx logout <tool> <profile>       remove a profile',
   '/llmx api <preset> --api-key <key>  add an API key (--api-key - asks, hidden)',
-  '/llmx profiles · status · route show · endpoint info · --help',
+  '/llmx profiles · threshold · route show · --help',
 ].join('\n')
 
 export const spec = {
   name: NAME,
-  description: 'llmx: dash (usage), sw (switch account), login, api, profiles',
-  argumentHint: 'dash | sw <profile> | login <tool> <profile> | api …',
+  description: 'llmx: stats (limits + usage), sw (switch account), login, api, profiles',
+  argumentHint: 'stats | sw <profile> | login <tool> <profile> | api …',
   immediate: true as const,
 }
 
 /**
- * Opens a pane that takes the whole window (like /usage), no dimmed backdrop,
+ * Opens a pane that takes the whole window (full screen), no dimmed backdrop,
  * Esc closes it. False where no surface places panes.
  */
 export async function openPane($: EngineInterface, id: string, title: string, open: Set<string>) {
@@ -47,25 +47,33 @@ export async function openPane($: EngineInterface, id: string, title: string, op
 /** Output for the person only: never sent to the model (keys, account names). */
 const say = (text: string) => ({ text, isTextDisplayOnly: true as const })
 
+/** No output row: a pane says it all. */
+const QUIET = {}
+
 export function registerCommand(on: On, open: Set<string>) {
   on('command.run', { command: NAME }, async ($, e) => {
     const args = split(e.args)
     const [sub, ...rest] = args
 
-    if (!sub || sub === 'help') return say(HELP)
+    if (sub === 'help') return say(HELP)
 
-    if (sub === 'dash') {
+    // Panes open at once, mid-turn too, and leave nothing in the transcript:
+    // the numbers load behind them (stats: last known first, then live limits).
+    if (!sub || sub === 'stats') {
       const w = rest[0]
       if (isWindow(w)) await patchView($, { window: w })
-      await refresh($)
-      if (await openPane($, DASH, 'llmx · usage', open)) return say('Usage dashboard open (Esc closes).')
-      const windowArgs = rest.map(x => (isWindow(x) ? `--window=${x}` : x))
-      return say((await run($, ['dash', '--plain', ...windowArgs])).text)
+      if (await openPane($, STATS, 'llmx · stats', open)) {
+        void refresh($).then(() => refresh($, { probe: true }))
+        return QUIET
+      }
+      return say((await run($, ['stats', '--plain', ...rest])).text)
     }
 
     if (sub === 'sw' && rest.length === 0) {
-      await refresh($)
-      if (await openPane($, SW, 'llmx · switch account', open)) return say('Pick an account (Esc closes).')
+      if (await openPane($, SW, 'llmx · switch account', open)) {
+        void refresh($)
+        return QUIET
+      }
       return say((await run($, ['profiles'])).text)
     }
 

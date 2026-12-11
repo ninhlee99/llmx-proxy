@@ -8,7 +8,7 @@ use clap::{ArgAction, Parser, Subcommand};
     name = "llmx",
     version,
     disable_version_flag = true,
-    about = "Claude account pool with auto-switch, provider fallback and a usage dashboard"
+    about = "Claude account pool with auto-switch, provider fallback and live limits + usage stats"
 )]
 pub struct Cli {
     /// Print version
@@ -41,8 +41,6 @@ pub enum Cmd {
         #[arg(long, hide = true)]
         finish: bool,
     },
-    /// Write a starter config if none exists
-    Init,
     /// Run the proxy (foreground; --daemon for background)
     Serve {
         /// Run in the background
@@ -98,44 +96,33 @@ pub enum Cmd {
     /// Add or manage API keys
     #[command(after_help = API_HELP)]
     Api(ApiArgs),
-    /// Expose the proxy to other apps (Anthropic + OpenAI formats)
-    #[command(subcommand)]
-    Endpoint(EndpointCmd),
-    /// List, enable or disable providers
-    #[command(subcommand)]
-    Provider(ProviderCmd),
-    /// Usage limits and switch threshold
-    #[command(subcommand)]
-    Limit(LimitCmd),
+    /// Switch Claude accounts at this % of their limit: `llmx threshold 90`
+    Threshold {
+        /// `[provider] <percent>` (provider: claude when left out); none shows them
+        args: Vec<String>,
+    },
     /// Fallback chains per task tier
     #[command(subcommand)]
     Route(RouteCmd),
-    /// Show or clear cooldowns (rate-limited accounts / keys / agents)
+    /// Show or clear cooldowns (rate-limited accounts and keys)
     #[command(subcommand)]
     Cooldown(CooldownCmd),
 
-    /// Proxy, accounts and cooldowns at a glance
-    Status,
-    /// Usage numbers
+    /// Limits and usage of every account (Esc closes): `llmx stats [5h|1d|7d|30d|all]`
     Stats {
-        /// Time window, e.g. 5h, 24h, 7d
-        #[arg(short, long, default_value = "5h")]
+        /// Time window: 5h, 1d, 7d, 30d, all
+        #[arg(default_value = "5h")]
         window: String,
+        /// Print once as text
+        #[arg(long)]
+        plain: bool,
         /// Print JSON
         #[arg(long)]
         json: bool,
+        /// Don't fetch live Claude limits first (the panes' redraws in between)
+        #[arg(long, hide = true)]
+        no_probe: bool,
     },
-    /// Full-screen usage dashboard (Esc closes)
-    Dash {
-        /// Time window, e.g. 5h, 24h, 7d
-        #[arg(short, long, default_value = "5h")]
-        window: String,
-        /// Print once as text instead
-        #[arg(long)]
-        plain: bool,
-    },
-    /// Rate a task easy / medium / hard
-    Classify { text: Vec<String> },
     /// Claude Code hook entry points
     #[command(subcommand, hide = true)]
     Hook(HookCmd),
@@ -144,21 +131,6 @@ pub enum Cmd {
         /// Show what would be written
         #[arg(long)]
         dry_run: bool,
-    },
-    /// Run a task with the best available agent, falling over on limits
-    Run {
-        /// Force a tier: easy | medium | hard (default: classified)
-        #[arg(long)]
-        tier: Option<String>,
-        /// Only use this agent
-        #[arg(long)]
-        agent: Option<String>,
-        task: Vec<String>,
-    },
-    /// Start Claude Code through the proxy
-    Claude {
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-        args: Vec<String>,
     },
     /// Start another agent CLI with its active profile (required for cursor)
     Launch {
@@ -192,9 +164,6 @@ pub struct ApiArgs {
     /// Label for the key
     #[arg(long)]
     pub label: Option<String>,
-    /// Allow the external endpoint to use this provider
-    #[arg(long)]
-    pub external: bool,
     /// List providers and keys
     #[arg(long)]
     pub list: bool,
@@ -221,69 +190,6 @@ pub enum ServeCmd {
         #[arg(short, default_value_t = 50)]
         n: usize,
     },
-}
-
-#[derive(Subcommand)]
-pub enum EndpointCmd {
-    /// Turn it on (creates a "default" token if none exists)
-    Enable,
-    /// Turn it off
-    Disable,
-    /// Status, URLs, models and allowed providers
-    Info,
-    /// Manage bearer tokens for apps
-    #[command(subcommand)]
-    Token(TokenCmd),
-}
-
-#[derive(Subcommand)]
-pub enum TokenCmd {
-    /// Create a token
-    Create { name: String },
-    /// List tokens
-    List,
-    /// Remove a token
-    Rm { name: String },
-}
-
-#[derive(Subcommand)]
-pub enum ProviderCmd {
-    /// List providers
-    List,
-    /// Enable a provider
-    Enable { name: String },
-    /// Disable a provider
-    Disable { name: String },
-    /// Allow (on) or forbid (off) the external endpoint to use it
-    External {
-        name: String,
-        /// on | off
-        on: String,
-    },
-}
-
-#[derive(Subcommand)]
-pub enum LimitCmd {
-    /// Set a limit: `llmx limit set openrouter --window 30d --tokens 50000000`
-    Set {
-        provider: String,
-        /// Window, e.g. 5h, 7d, 30d
-        #[arg(long)]
-        window: String,
-        /// Max tokens in the window
-        #[arg(long)]
-        tokens: Option<u64>,
-        /// Max requests in the window
-        #[arg(long)]
-        requests: Option<u64>,
-        /// Apply to one key only
-        #[arg(long)]
-        key: Option<String>,
-    },
-    /// Switch away at this share of a limit (0.05-1.0, default 0.9)
-    Threshold { provider: String, value: f64 },
-    /// Remove a provider's limits
-    Clear { provider: String },
 }
 
 #[derive(Subcommand)]

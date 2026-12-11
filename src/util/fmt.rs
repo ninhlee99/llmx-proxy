@@ -1,4 +1,4 @@
-//! Text formatting shared by the CLI, the plain dashboard and the TUI.
+//! Text formatting shared by the CLI, plain stats and the TUI.
 
 use crate::store::now;
 

@@ -7,7 +7,7 @@
     {
       "name": "llmx",
       "source": "./llmx",
-      "description": "/llmx sw <profile> switches Claude account mid-session; /llmx dash shows usage"
+      "description": "/llmx sw <profile> switches Claude account mid-session; /llmx stats shows live limits and usage"
     }
   ]
 }

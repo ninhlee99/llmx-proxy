@@ -28,11 +28,8 @@ pub fn run(a: ApiArgs) -> Result<()> {
             kind,
             base_url,
             subscription: false,
-            external: a.external,
             threshold: 0.9,
             keys: vec![],
-            limits: vec![],
-            enabled: true,
         });
         println!("✓ provider {name} added");
     } else if let Some(url) = &a.endpoint {
@@ -43,9 +40,6 @@ pub fn run(a: ApiArgs) -> Result<()> {
     let p = cfg.provider_mut(&name)?;
     if p.subscription {
         bail!("{name} holds Claude accounts: use `llmx login claude <name>`");
-    }
-    if a.external {
-        p.external = true;
     }
     let key = match a.api_key {
         Some(k) if k != "-" => Some(k),
@@ -88,12 +82,10 @@ fn list() -> Result<()> {
     let cfg = Config::load()?;
     for p in cfg.providers.iter().filter(|p| !p.subscription) {
         println!(
-            "{}  {:?}  {}{}{}",
+            "{}  {:?}  {}",
             p.name,
             p.kind,
-            p.base_url,
-            if p.external { "  external" } else { "" },
-            if p.enabled { "" } else { "  DISABLED" }
+            p.base_url
         );
         for k in &p.keys {
             println!("    {:<6} {:<22} {}", k.id, k.display(), fmt::mask(&k.key));

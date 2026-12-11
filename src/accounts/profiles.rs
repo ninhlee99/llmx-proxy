@@ -273,14 +273,7 @@ pub fn list() -> Result<()> {
         }
         let cur = active(&store, t.name);
         for p in all {
-            let cd = store.cooldown(keys::AGENT_PROVIDER, &format!("{}:{p}", t.name)).ok().flatten();
-            println!(
-                "{:<9} {:<16}{}{}",
-                t.name,
-                p,
-                if cur.as_deref() == Some(&p) { "  ● active" } else { "" },
-                cd.map(|c| format!("  ⏸ limited until {}", crate::util::fmt::when(c.until))).unwrap_or_default()
-            );
+            println!("{:<9} {:<16}{}", t.name, p, if cur.as_deref() == Some(&p) { "  ● active" } else { "" });
         }
     }
     Ok(())

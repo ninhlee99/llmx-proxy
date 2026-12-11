@@ -1,4 +1,4 @@
-//! `llmx dash`: full-screen view, Esc or q closes it (like /usage).
+//! `llmx stats`: full-screen view, Esc or q closes it.
 
 use std::time::{Duration, Instant};
 
@@ -51,7 +51,7 @@ pub fn run(store: &Store, start_window: &str) -> Result<()> {
                     )
                 });
                 let header = Paragraph::new(vec![Line::from(tabs), Line::from(summary.unwrap_or_default()).fg(Color::Gray)])
-                    .block(Block::new().borders(Borders::BOTTOM).title(" llmx · usage ".bold()));
+                    .block(Block::new().borders(Borders::BOTTOM).title(" llmx · stats ".bold()));
                 f.render_widget(header, head);
                 f.render_widget(Paragraph::new(lines(data.as_ref(), body.width)).scroll((scroll, 0)), body);
                 f.render_widget(Paragraph::new(" Esc/q close · 1-5 window · ↑↓ scroll · r refresh".fg(Color::DarkGray)), foot);
@@ -150,7 +150,6 @@ fn lines(s: Option<&Stats>, width: u16) -> Vec<Line<'static>> {
                     fmt::human(r.cache_write),
                     fmt::ago(r.last_used)
                 )),
-                Span::styled(if r.errors > 0 { format!("  {} err", r.errors) } else { String::new() }, Style::new().fg(Color::Red)),
             ]));
         }
         out.push(Line::from(""));

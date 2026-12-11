@@ -1,5 +1,5 @@
-//! Who is calling: Claude Code (may use subscription accounts) or an
-//! external app holding an llmx token (API-key providers only).
+//! Who is calling, by path: Claude Code on /v1/* (may use subscription
+//! accounts), other apps on /api/v1/* (API-key providers only).
 
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
@@ -10,7 +10,7 @@ use crate::config::Config;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Origin {
     ClaudeCode,
-    External(String),
+    External,
 }
 
 impl Origin {
@@ -18,11 +18,11 @@ impl Origin {
     pub fn label(&self) -> String {
         match self {
             Origin::ClaudeCode => "claude-code".into(),
-            Origin::External(n) => format!("api:{n}"),
+            Origin::External => "api".into(),
         }
     }
     pub fn is_external(&self) -> bool {
-        matches!(self, Origin::External(_))
+        matches!(self, Origin::External)
     }
 }
 
@@ -37,25 +37,11 @@ pub fn bearer(h: &HeaderMap) -> Option<String> {
         .map(str::to_string)
 }
 
-pub fn classify(cfg: &Config, h: &HeaderMap) -> Result<Origin, Response> {
-    let token = bearer(h);
-    for t in &cfg.api.tokens {
-        if token.as_deref() == Some(t.token.as_str()) {
-            if !cfg.api.enabled {
-                return Err(response::error(StatusCode::FORBIDDEN, "permission_error", "llmx external API is disabled: run `llmx endpoint enable`"));
-            }
-            return Ok(Origin::External(t.name.clone()));
-        }
-    }
-    if !cfg.is_loopback() {
-        // Reachable from the network: Claude Code proves itself with x-llmx-token.
-        let hdr = h.get("x-llmx-token").and_then(|v| v.to_str().ok());
-        if !cfg.api.tokens.iter().any(|t| Some(t.token.as_str()) == hdr) {
-            return Err(response::error(StatusCode::UNAUTHORIZED, "authentication_error", "llmx: missing or wrong token"));
-        }
-    }
+/// A Claude Code call on /v1/*: it needs a credential of its own unless a
+/// pool account can stand in.
+pub fn claude_code(cfg: &Config, h: &HeaderMap) -> Result<Origin, Response> {
     let has_pool = cfg.providers.iter().any(|p| p.subscription && !p.keys.is_empty());
-    if token.is_none() && !has_pool {
+    if bearer(h).is_none() && !has_pool {
         return Err(response::error(StatusCode::UNAUTHORIZED, "authentication_error", "llmx: no credentials on request"));
     }
     Ok(Origin::ClaudeCode)

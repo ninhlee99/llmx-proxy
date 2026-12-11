@@ -41,19 +41,6 @@ impl Key {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Limit {
-    /// "5h", "1d", "7d", "30d" ...
-    pub window: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_tokens: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_requests: Option<u64>,
-    /// Apply to one key only (None = every key of the provider).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub key: Option<String>,
-}
-
 pub fn parse_window(w: &str) -> Result<i64> {
     let w = w.trim();
     let (num, unit) = w.split_at(w.len() - 1);
@@ -77,25 +64,17 @@ pub struct Provider {
     /// Only requests coming from Claude Code itself are served by it.
     #[serde(default, alias = "passthrough")]
     pub subscription: bool,
-    /// May serve requests from the external API endpoint. Never true for a
-    /// subscription provider (enforced on load: keeps accounts safe).
-    #[serde(default)]
-    pub external: bool,
     #[serde(default = "default_threshold")]
     pub threshold: f64,
     #[serde(default)]
     pub keys: Vec<Key>,
-    #[serde(default)]
-    pub limits: Vec<Limit>,
-    #[serde(default = "yes")]
-    pub enabled: bool,
 }
 
-fn default_threshold() -> f64 {
-    0.9
-}
 fn yes() -> bool {
     true
+}
+fn default_threshold() -> f64 {
+    0.9
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -121,21 +100,6 @@ impl Default for Server {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ApiToken {
-    pub name: String,
-    pub token: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct Api {
-    /// External endpoint for other apps (Anthropic + OpenAI formats).
-    #[serde(default)]
-    pub enabled: bool,
-    #[serde(default)]
-    pub tokens: Vec<ApiToken>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Routing {
     /// Use the UserPromptSubmit classification to pick fallback tiers.
     #[serde(default = "yes")]
@@ -154,30 +118,14 @@ impl Default for Routing {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Agent {
-    pub name: String,
-    /// argv; `{prompt}` is replaced by the task text.
-    pub argv: Vec<String>,
-    /// Tiers this agent is suited for.
-    #[serde(default)]
-    pub tiers: Vec<String>,
-    #[serde(default = "yes")]
-    pub enabled: bool,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Config {
     #[serde(default)]
     pub server: Server,
     #[serde(default)]
-    pub api: Api,
-    #[serde(default)]
     pub routing: Routing,
     #[serde(default)]
     pub providers: Vec<Provider>,
-    #[serde(default)]
-    pub agents: Vec<Agent>,
 }
 
 impl Config {
@@ -188,20 +136,9 @@ impl Config {
                 kind: Kind::Anthropic,
                 base_url: "https://api.anthropic.com".into(),
                 subscription: true,
-                external: false,
                 threshold: 0.9,
                 keys: vec![],
-                limits: vec![],
-                enabled: true,
             }],
-            agents: vec![
-                Agent { name: "claude".into(), argv: s(&["claude", "-p", "{prompt}"]), tiers: s(&["medium", "hard"]), enabled: true },
-                Agent { name: "codex".into(), argv: s(&["codex", "exec", "{prompt}"]), tiers: s(&["medium", "hard"]), enabled: true },
-                Agent { name: "gemini".into(), argv: s(&["gemini", "-p", "{prompt}"]), tiers: s(&["easy", "medium"]), enabled: true },
-                Agent { name: "agy".into(), argv: s(&["agy", "-p", "{prompt}"]), tiers: s(&["easy", "medium"]), enabled: false },
-                Agent { name: "opencode".into(), argv: s(&["opencode", "run", "{prompt}"]), tiers: s(&["easy"]), enabled: false },
-                Agent { name: "cursor".into(), argv: s(&["cursor-agent", "-p", "{prompt}"]), tiers: s(&["medium"]), enabled: false },
-            ],
             ..Default::default()
         }
     }
@@ -220,9 +157,6 @@ impl Config {
     /// Hard safety rules, applied whatever the file says.
     pub fn sanitize(&mut self) {
         for p in &mut self.providers {
-            if p.subscription {
-                p.external = false;
-            }
             p.threshold = p.threshold.clamp(0.05, 1.0);
         }
     }
@@ -272,9 +206,6 @@ impl Config {
     }
 }
 
-fn s(v: &[&str]) -> Vec<String> {
-    v.iter().map(|x| x.to_string()).collect()
-}
 
 /// Known OpenAI-compatible / Anthropic endpoints.
 pub fn preset(name: &str) -> Option<(Kind, &'static str)> {
@@ -309,13 +240,6 @@ mod tests {
         assert_eq!(parse_window("5h").unwrap(), 18000);
         assert_eq!(parse_window("7d").unwrap(), 604800);
         assert!(parse_window("5x").is_err());
-    }
-    #[test]
-    fn subscription_never_external() {
-        let mut c = Config::starter();
-        c.providers[0].external = true;
-        c.sanitize();
-        assert!(!c.providers[0].external);
     }
     #[test]
     fn targets() {

@@ -59,7 +59,7 @@ pub fn anthropic(resp: reqwest::Response, rec: Recorder) -> Response {
     respond(body, status, &headers)
 }
 
-/// OpenAI upstream -> client in OpenAI format (external API), unchanged.
+/// OpenAI upstream -> client in OpenAI format (/api/v1), unchanged.
 pub fn openai(resp: reqwest::Response, rec: Recorder) -> Response {
     let (status, headers) = (resp.status(), resp.headers().clone());
     let body = if is_sse(&headers) {

@@ -33,7 +33,7 @@ pub fn group_title(g: &Group) -> String {
     s
 }
 
-/// Plain-text dashboard (for codex / agy slash commands and pipes).
+/// Plain-text stats (for codex / agy slash commands and pipes).
 pub fn render_plain(s: &Stats) -> String {
     let mut o = String::new();
     o.push_str(&format!(
@@ -56,15 +56,14 @@ pub fn render_plain(s: &Stats) -> String {
         }
         for r in &g.rows {
             o.push_str(&format!(
-                "    {:<34} {:>5} req  in {:>8}  out {:>8}  cache {:>8}/{:<8} {:>4} ago{}\n",
+                "    {:<34} {:>5} req  in {:>8}  out {:>8}  cache {:>8}/{:<8} {:>4} ago\n",
                 truncate(&r.model, 34),
                 r.requests,
                 human(r.input),
                 human(r.output),
                 human(r.cache_read),
                 human(r.cache_write),
-                ago(r.last_used),
-                if r.errors > 0 { format!("  {} err", r.errors) } else { String::new() }
+                ago(r.last_used)
             ));
         }
     }

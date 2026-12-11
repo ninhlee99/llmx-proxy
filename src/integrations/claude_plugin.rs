@@ -25,10 +25,8 @@ const FILES: &[(&str, &str)] = &[
     file!("llmx/hooks/lib/state.ts"),
     file!("llmx/hooks/commands/llmx.ts"),
     file!("llmx/hooks/commands/args.ts"),
-    file!("llmx/hooks/commands/usage.ts"),
-    file!("llmx/hooks/panes/dashboard.tsx"),
+    file!("llmx/hooks/panes/stats.tsx"),
     file!("llmx/hooks/panes/accounts.tsx"),
-    file!("llmx/hooks/panes/usage.tsx"),
     file!("llmx/types/index.d.ts"),
 ];
 
@@ -38,6 +36,8 @@ pub fn marketplace_dir() -> PathBuf {
 
 fn write_files() -> Result<PathBuf> {
     let root = marketplace_dir();
+    // llmx's own folder: start clean so files dropped from the plugin go too.
+    let _ = std::fs::remove_dir_all(&root);
     for (rel, body) in FILES {
         let p = root.join(rel);
         std::fs::create_dir_all(p.parent().unwrap())?;
@@ -57,7 +57,7 @@ pub fn install() -> Result<()> {
     let add = Command::new("claude").args(["plugin", "marketplace", "add"]).arg(&root).output();
     let inst = Command::new("claude").args(["plugin", "install", "llmx@llmx"]).output();
     if ok(&add, "already") && ok(&inst, "already") {
-        println!("✓ Claude Code plugin installed: /llmx sw, /llmx dash, /llmx login, /llmx api … (run /reload-plugins in open sessions)");
+        println!("✓ Claude Code plugin installed: /llmx stats, /llmx sw, /llmx login, /llmx api … (run /reload-plugins in open sessions)");
     } else {
         println!("⚠ could not install the Claude Code plugin automatically.");
         println!("  In Claude Code run:  /plugin marketplace add {}   then   /plugin install llmx@llmx", root.display());

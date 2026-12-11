@@ -44,7 +44,6 @@ pub struct ModelRow {
     pub account: String,
     pub model: String,
     pub requests: u64,
-    pub errors: u64,
     pub input: u64,
     pub output: u64,
     pub cache_read: u64,
@@ -171,6 +170,12 @@ impl Store {
         Ok(())
     }
 
+    /// Forget what was seen for an account (a new token may be another login).
+    pub fn clear_ratelimits(&self, provider: &str, account: &str) -> Result<()> {
+        self.c().execute("DELETE FROM ratelimit WHERE provider=?1 AND account=?2", params![provider, account])?;
+        Ok(())
+    }
+
     pub fn ratelimits(&self, provider: &str, account: &str) -> Result<Vec<(String, String, i64)>> {
         let c = self.c();
         let mut st = c.prepare("SELECT name,value,ts FROM ratelimit WHERE provider=?1 AND account=?2 ORDER BY name")?;
@@ -200,10 +205,10 @@ impl Store {
     pub fn model_rows(&self, since: i64) -> Result<Vec<ModelRow>> {
         let c = self.c();
         let mut st = c.prepare(
-            "SELECT provider, account, model, COUNT(*), SUM(CASE WHEN status>=400 THEN 1 ELSE 0 END),
+            "SELECT provider, account, model, COUNT(*),
                     COALESCE(SUM(input),0), COALESCE(SUM(output),0), COALESCE(SUM(cache_read),0),
                     COALESCE(SUM(cache_write),0), MAX(ts)
-             FROM usage WHERE ts>=?1 GROUP BY provider, account, model
+             FROM usage WHERE ts>=?1 AND status<400 GROUP BY provider, account, model
              ORDER BY provider, account, SUM(input+output) DESC",
         )?;
         let rows = st
@@ -213,12 +218,11 @@ impl Store {
                     account: r.get(1)?,
                     model: r.get(2)?,
                     requests: r.get::<_, i64>(3)? as u64,
-                    errors: r.get::<_, i64>(4)? as u64,
-                    input: r.get::<_, i64>(5)? as u64,
-                    output: r.get::<_, i64>(6)? as u64,
-                    cache_read: r.get::<_, i64>(7)? as u64,
-                    cache_write: r.get::<_, i64>(8)? as u64,
-                    last_used: r.get(9)?,
+                    input: r.get::<_, i64>(4)? as u64,
+                    output: r.get::<_, i64>(5)? as u64,
+                    cache_read: r.get::<_, i64>(6)? as u64,
+                    cache_write: r.get::<_, i64>(7)? as u64,
+                    last_used: r.get(8)?,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
@@ -242,7 +246,6 @@ mod tests {
         s.set_cooldown("p", "a", now() - 1, "older").unwrap(); // never shortens
         assert!(s.cooldown("p", "a").unwrap().is_some());
         let rows = s.model_rows(0).unwrap();
-        assert_eq!(rows[0].requests, 2);
-        assert_eq!(rows[0].errors, 1);
+        assert_eq!(rows[0].requests, 1, "failed requests are not usage");
     }
 }

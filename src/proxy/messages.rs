@@ -1,4 +1,5 @@
-//! POST /v1/messages: Claude Code (and external apps in Anthropic format).
+//! POST /v1/messages (Claude Code) and /api/v1/messages (other apps,
+//! Anthropic format, API-key providers only).
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -12,20 +13,32 @@ use serde_json::{json, Value};
 use super::app::App;
 use super::response::{self, Failure};
 use super::routing::{self, Candidate};
-use super::{forward, limits, origin, pipe, record};
+use super::origin::{self, Origin};
+use super::{forward, limits, pipe, record};
 use crate::config::Kind;
 use crate::store::keys;
 use crate::translate;
 
 pub async fn handle(State(app): State<Arc<App>>, method: Method, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
+    let origin = match origin::claude_code(&app.config(), &headers) {
+        Ok(o) => o,
+        Err(r) => return r,
+    };
+    serve(app, origin, method, uri, headers, body).await
+}
+
+/// /api/v1/messages: same handling, forwarded upstream as /v1/messages.
+pub async fn external(State(app): State<Arc<App>>, method: Method, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
+    let query = uri.query().map(|q| format!("?{q}")).unwrap_or_default();
+    let uri: Uri = format!("/v1/messages{query}").parse().unwrap_or_else(|_| Uri::from_static("/v1/messages"));
+    serve(app, Origin::External, method, uri, headers, body).await
+}
+
+async fn serve(app: Arc<App>, origin: Origin, method: Method, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
     if method != Method::POST {
         return response::error(StatusCode::METHOD_NOT_ALLOWED, "invalid_request_error", "POST only");
     }
     let cfg = app.config();
-    let origin = match origin::classify(&cfg, &headers) {
-        Ok(o) => o,
-        Err(r) => return r,
-    };
     let json_body = serde_json::from_slice::<Value>(&body).ok();
     let model = json_body.as_ref().and_then(|b| b.get("model")).and_then(Value::as_str).unwrap_or("").to_string();
     let session = headers.get("x-claude-code-session-id").and_then(|v| v.to_str().ok());
@@ -45,6 +58,11 @@ pub async fn handle(State(app): State<Arc<App>>, method: Method, uri: Uri, heade
 
     let mut last: Option<Failure> = None;
     for c in cands {
+        // A failure above may have cooled this API key too (its whole
+        // provider). Claude accounts keep their place: the last resort is one.
+        if !c.provider.subscription && !routing::available(&app.store, &c.provider, &c.account) {
+            continue;
+        }
         match ctx.try_candidate(&c).await {
             Attempt::Done(r) => return r,
             Attempt::Next(f) => last = f.or(last),
@@ -108,15 +126,13 @@ impl Ctx<'_> {
             Ok(r) => r,
             Err(e) => {
                 eprintln!("llmx: {}/{} unreachable: {e}", c.provider.name, c.account);
-                let _ = store.set_cooldown(&c.provider.name, &c.account, crate::store::now() + 15, "unreachable");
+                limits::on_unreachable(store, c);
                 return Attempt::Next(Some(Failure::unreachable(&e)));
             }
         };
         let status = resp.status();
         let rh = resp.headers().clone();
-        if c.provider.kind == Kind::Anthropic {
-            limits::observe(store, c, &rh);
-        }
+        limits::observe(store, c, &rh);
         let row = record::usage_row(c, &target_model, status.as_u16(), self.origin, started);
 
         if !status.is_success() {
@@ -131,13 +147,14 @@ impl Ctx<'_> {
                 crate::util::fmt::truncate(&String::from_utf8_lossy(&body).replace('\n', " "), 400)
             );
             let failure = Failure { status, headers: rh, body };
-            return if limits::on_failure(store, c, status, &failure.headers) {
+            return if limits::on_failure(store, c, status, &failure.headers, &failure.body) {
                 Attempt::Next(Some(failure))
             } else {
                 Attempt::Done(failure.into_response())
             };
         }
 
+        limits::on_success(store, c);
         if let (true, Some(k)) = (c.provider.subscription, &c.key) {
             let _ = store.kv_set(&keys::active(&c.provider.name), &k.id);
         }

@@ -18,7 +18,7 @@ pub fn subscription_provider(cfg: &Config) -> Result<String> {
         .iter()
         .find(|p| p.subscription)
         .map(|p| p.name.clone())
-        .context("no subscription provider in config (run `llmx init`)")
+        .context("no subscription provider in config (run `llmx setup`)")
 }
 
 /// Add an account, or sign an existing one in again (its token is replaced).
@@ -63,6 +63,7 @@ pub fn add(name: &str, token: Option<String>, from_stdin: bool, run_setup: bool)
         k.key = key_ref;
         cfg.save()?;
         println!("✓ account {name} signed in again");
+        show_limits(&cfg, name);
         return Ok(());
     }
     p.keys.push(Key { id: name.into(), label: name.into(), key: key_ref });
@@ -72,7 +73,32 @@ pub fn add(name: &str, token: Option<String>, from_stdin: bool, run_setup: bool)
         Store::open_default()?.kv_set(&keys::active(&provider), name)?;
     }
     println!("✓ account {name} added to {provider}{}", if first { " and set active" } else { "" });
+    show_limits(&cfg, name);
     Ok(())
+}
+
+/// Fetch the account's limits right away, so `llmx stats` shows them before any
+/// prompt. A failure only warns: the account is saved either way.
+fn show_limits(cfg: &Config, name: &str) {
+    let run = || -> Result<()> {
+        let store = Store::open_default()?;
+        let provider = subscription_provider(cfg)?;
+        store.clear_ratelimits(&provider, name)?;
+        store.clear_cooldown(Some(&provider), Some(name))?;
+        if let Some((_, e)) = crate::proxy::probe::probe_accounts(cfg, &store, &[name.to_string()])?.into_iter().next() {
+            bail!(e);
+        }
+        let s = stats::build(cfg, &store, "5h")?;
+        if let Some(g) = s.groups.iter().find(|g| g.subscription && g.account == name) {
+            for m in &g.meters {
+                println!("{}", stats::meter_line(m));
+            }
+        }
+        Ok(())
+    };
+    if let Err(e) = run() {
+        eprintln!("⚠ could not fetch the limits of {name} yet: {e:#}");
+    }
 }
 
 pub fn list(json: bool) -> Result<()> {

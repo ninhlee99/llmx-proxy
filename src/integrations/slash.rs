@@ -1,6 +1,6 @@
 //! The llmx command for codex (custom prompt `/prompts:llmx`) and agy
 //! (skill `/llmx`). Neither has an overlay API, so the agent runs the CLI
-//! and prints what it says. The full-screen view there is `llmx dash` in a
+//! and prints what it says. The full-screen view there is `llmx stats` in a
 //! terminal.
 
 use std::path::PathBuf;
@@ -10,21 +10,21 @@ use anyhow::Result;
 use crate::paths;
 
 const CODEX_PROMPT: &str = r#"---
-description: llmx — dash (usage), sw <profile> (switch account), login, api, profiles
-argument-hint: dash | sw <profile> | profiles | ...
+description: llmx — stats (limits + usage), sw <profile>, login, api, profiles
+argument-hint: stats | sw <profile> | profiles | ...
 ---
 
-Run this shell command and show its output exactly as printed, inside one fenced code block, with no commentary before or after. If the arguments start with `dash`, add `--plain`.
+Run this shell command and show its output exactly as printed, inside one fenced code block, with no commentary before or after. If the arguments start with `stats`, add `--plain`.
 
     llmx $ARGUMENTS
 "#;
 
 const AGY_SKILL: &str = r#"---
 name: llmx
-description: Run the llmx CLI (dash = usage dashboard, sw <profile> = switch account, profiles, login, api). Use when the user types /llmx.
+description: Run the llmx CLI (stats = limits and usage, sw <profile> = switch account, profiles, login, api). Use when the user types /llmx.
 ---
 
-Run `llmx <arguments the user gave>` in the terminal (for `dash`, add `--plain`) and show its output exactly as printed, inside one fenced code block, with no commentary.
+Run `llmx <arguments the user gave>` in the terminal (for `stats`, add `--plain`) and show its output exactly as printed, inside one fenced code block, with no commentary.
 "#;
 
 fn targets() -> Vec<(PathBuf, &'static str)> {

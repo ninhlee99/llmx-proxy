@@ -88,12 +88,6 @@ pub fn restart_if_running() -> Result<()> {
     Ok(())
 }
 
-/// Used by wrappers: start the daemon if needed, never fail loudly.
-pub fn ensure() -> bool {
-    let Ok(cfg) = Config::load() else { return false };
-    healthy(&cfg) || start(true).is_ok()
-}
-
 pub fn logs(lines: usize) -> Result<()> {
     let text = std::fs::read_to_string(paths::log_file()).unwrap_or_default();
     let all: Vec<&str> = text.lines().collect();

@@ -1,42 +1,26 @@
-//! `llmx status | stats | dashboard`.
+//! `llmx stats`.
 
 use anyhow::Result;
 
 use crate::config::Config;
 use crate::store::Store;
-use crate::util::fmt;
-use crate::{accounts, daemon, stats, tui};
+use crate::{stats, tui};
 
-pub fn status() -> Result<()> {
-    daemon::status()?;
-    println!();
-    accounts::list_all()?;
-    let cds = Store::open_default()?.cooldowns()?;
-    if !cds.is_empty() {
-        println!("\ncooldowns:");
-        for c in cds {
-            println!("  {}/{} until {} ({})", c.provider, c.account, fmt::when(c.until), c.reason);
+/// Fetches every Claude account's current limits first (one 1-token Haiku
+/// call each), so the numbers are live, even right after a login.
+pub fn stats(window: &str, plain: bool, json: bool, probe: bool) -> Result<()> {
+    let (cfg, store) = (Config::load()?, Store::open_default()?);
+    if probe {
+        for (id, e) in crate::proxy::probe::probe_all(&cfg, &store)? {
+            eprintln!("llmx: limits of {id} not fetched: {e}");
         }
     }
-    Ok(())
-}
-
-pub fn stats(window: &str, json: bool) -> Result<()> {
-    let s = stats::build(&Config::load()?, &Store::open_default()?, window)?;
     if json {
-        println!("{}", serde_json::to_string(&s)?);
+        println!("{}", serde_json::to_string(&stats::build(&cfg, &store, window)?)?);
+    } else if plain || !std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+        print!("{}", stats::render_plain(&stats::build(&cfg, &store, window)?));
     } else {
-        print!("{}", stats::render_plain(&s));
+        tui::run(&store, window)?;
     }
     Ok(())
-}
-
-pub fn dashboard(window: &str, plain: bool) -> Result<()> {
-    let store = Store::open_default()?;
-    if plain || !std::io::IsTerminal::is_terminal(&std::io::stdout()) {
-        print!("{}", stats::render_plain(&stats::build(&Config::load()?, &store, window)?));
-        Ok(())
-    } else {
-        tui::run(&store, window)
-    }
 }

@@ -1,8 +1,7 @@
 //! llmx: Claude account pool with auto-switch, provider fallback, task
-//! routing and a usage dashboard for AI coding agents.
+//! routing and live limits + usage stats for AI coding agents.
 
 mod accounts;
-mod agents;
 mod classify;
 mod cli;
 mod config;

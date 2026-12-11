@@ -21,5 +21,7 @@ pub fn profile(tool: &str) -> String {
     format!("profile:{tool}")
 }
 
-/// Pseudo-provider under which agent CLIs (`llmx run`) are tracked.
-pub const AGENT_PROVIDER: &str = "agent";
+/// Limit errors in a row for one key, with no reset time given (backoff).
+pub fn strikes(provider: &str, account: &str) -> String {
+    format!("strikes:{provider}:{account}")
+}

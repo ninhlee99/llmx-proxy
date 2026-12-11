@@ -46,7 +46,7 @@ pub fn setup(set_env: bool, auto_update: bool) -> Result<()> {
                     println!("✓ Claude Code goes through llmx ({base}); new sessions pick it up")
                 }
                 claude_env::Outcome::Foreign(other) => {
-                    println!("⚠ settings.json already sets ANTHROPIC_BASE_URL={other}; left as is. `llmx claude` goes through llmx.")
+                    println!("⚠ settings.json already sets ANTHROPIC_BASE_URL={other}; left as is: remove it there to route Claude Code through llmx.")
                 }
             }
         } else {

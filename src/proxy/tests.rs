@@ -7,7 +7,7 @@ use axum::body::Bytes;
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::any;
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use super::{router, App};
 use crate::config::{Config, Key, Kind, Provider};
@@ -51,9 +51,22 @@ async fn upstream(seen: Seen) -> SocketAddr {
             if auth.contains("bad400") {
                 return (StatusCode::BAD_REQUEST, r#"{"type":"error","error":{"type":"invalid_request_error"}}"#).into_response();
             }
+            if auth.contains("bare429") {
+                return (StatusCode::TOO_MANY_REQUESTS, "slow down").into_response();
+            }
+            if auth.contains("gem-429") {
+                return (StatusCode::TOO_MANY_REQUESTS, r#"[{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","details":[{"retryDelay":"37s"}]}}]"#).into_response();
+            }
+            if auth.contains("gem-bad") {
+                return (StatusCode::BAD_REQUEST, r#"[{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT"}}]"#).into_response();
+            }
+            if auth.contains("down") {
+                return (StatusCode::SERVICE_UNAVAILABLE, "overloaded").into_response();
+            }
             if auth.contains("or-key") {
                 let s = "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":2}}\n\ndata: [DONE]\n\n";
-                return ([("content-type", "text/event-stream")], s).into_response();
+                let left = if auth.contains("last") { "0" } else { "9" };
+                return ([("content-type", "text/event-stream"), ("x-ratelimit-remaining-requests", left), ("x-ratelimit-reset-requests", "6m0s")], s).into_response();
             }
             let mut r: Response = ([("content-type", "text/event-stream")], SSE_OK).into_response();
             if auth.contains("hot") {
@@ -74,7 +87,7 @@ fn key(id: &str, secret: &str) -> Key {
 }
 
 fn provider(name: &str, kind: Kind, base: &str, subscription: bool, keys: Vec<Key>) -> Provider {
-    Provider { name: name.into(), kind, base_url: base.into(), subscription, external: false, threshold: 0.9, keys, limits: vec![], enabled: true }
+    Provider { name: name.into(), kind, base_url: base.into(), subscription, threshold: 0.9, keys }
 }
 
 struct Env {
@@ -180,44 +193,59 @@ async fn no_pool_forwards_the_callers_own_login() {
 }
 
 #[tokio::test]
-async fn external_apps_never_reach_subscription_accounts() {
-    let env = start(|up| {
-        let mut c = pool(up, &[("b", "sk-ant-oat-good")]);
-        c.api.enabled = true;
-        c.api.tokens.push(crate::config::ApiToken { name: "app".into(), token: "llmx-test".into() });
-        c
-    })
-    .await;
-    let r = reqwest::Client::new()
-        .post(format!("{}/v1/messages", env.proxy))
-        .header("authorization", "Bearer llmx-test")
-        .body(BODY)
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(r.status(), 429);
-    assert!(env.seen.lock().unwrap().is_empty());
+async fn other_apps_never_reach_claude_accounts() {
+    let env = start(|up| pool(up, &[("b", "sk-ant-oat-good")])).await;
+    let c = reqwest::Client::new();
+    for path in ["/api/v1/messages", "/api/v1/chat/completions"] {
+        let r = c.post(format!("{}{path}", env.proxy)).header("content-type", "application/json").body(BODY).send().await.unwrap();
+        assert_eq!(r.status(), 429, "{path}: nothing an app may use");
+    }
+    assert!(env.seen.lock().unwrap().is_empty(), "no Claude account was asked");
 }
 
 #[tokio::test]
-async fn usage_shows_the_switched_account_even_without_scope() {
-    let env = start(|up| pool(up, &[("hot", "sk-ant-oat-hot")])).await;
-    env.store.kv_set(&keys::active("claude"), "hot").unwrap();
-    // One message so llmx has seen this account's headers...
-    let _ = claude_code_call(&env.proxy).await.text().await;
-    // ...it is now cooling down (95%), but /usage must still describe it.
-    env.store.clear_cooldown(None, None).unwrap();
+async fn app_api_is_served_on_api_v1_with_an_api_key_provider() {
+    let env = start(|up| {
+        let mut c = pool(up, &[("b", "sk-ant-oat-good")]);
+        c.providers.push(provider("openrouter", Kind::Openai, &format!("{up}/v1"), false, vec![key("k1", "or-key")]));
+        c
+    })
+    .await;
+    let body = r#"{"model":"openrouter/some/model","stream":true,"messages":[{"role":"user","content":"hi"}]}"#;
+    let r = reqwest::Client::new().post(format!("{}/api/v1/chat/completions", env.proxy)).body(body).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    let seen = env.seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 1);
+    assert_eq!((seen[0].0.as_str(), seen[0].1.as_str()), ("/v1/chat/completions", "Bearer or-key"));
+}
+
+#[tokio::test]
+async fn api_doc_and_unknown_paths_stay_local() {
+    let env = start(|up| pool(up, &[("b", "sk-ant-oat-good")])).await;
+    let c = reqwest::Client::new();
+    let doc = c.get(format!("{}/api/v1/doc", env.proxy)).send().await.unwrap();
+    assert_eq!(doc.status(), 200);
+    assert!(doc.text().await.unwrap().contains("/api/v1/chat/completions"));
+    let models: Value = c.get(format!("{}/api/v1/models", env.proxy)).send().await.unwrap().json().await.unwrap();
+    assert_eq!(models["data"][0]["id"], "llmx/auto");
+    for path in ["/api/v1/x", "/api/v1/v1/messages"] {
+        assert_eq!(c.get(format!("{}{path}", env.proxy)).send().await.unwrap().status(), 404, "{path}");
+    }
+    assert!(env.seen.lock().unwrap().is_empty(), "nothing forwarded upstream");
+}
+
+#[tokio::test]
+async fn usage_keeps_claude_codes_own_login() {
+    let env = start(|up| pool(up, &[("a", "sk-ant-oat-good")])).await;
+    env.store.kv_set(&keys::active("claude"), "a").unwrap();
     let r = reqwest::Client::new()
         .get(format!("{}/api/oauth/usage", env.proxy))
         .header("authorization", "Bearer sk-ant-oat-callers-own")
         .send()
         .await
         .unwrap();
-    assert_eq!(r.status(), 200);
-    let v: Value = r.json().await.unwrap();
-    assert_eq!(v["five_hour"]["utilization"], json!(95.0));
-    assert!(v["five_hour"]["resets_at"].is_string());
-    assert_eq!(env.seen.lock().unwrap().last().unwrap().1, "Bearer sk-ant-oat-hot", "asked as the active account");
+    assert_eq!(r.status(), 403, "upstream answer handed back as is");
+    assert_eq!(env.seen.lock().unwrap().last().unwrap().1, "Bearer sk-ant-oat-callers-own", "not the pool account");
 }
 
 #[tokio::test]
@@ -250,4 +278,90 @@ async fn threshold_never_blocks_when_there_is_nowhere_to_switch() {
     let r = claude_code_call(&env.proxy).await;
     assert_eq!(r.status(), 200, "still served by the same account");
     assert_eq!(env.seen.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn probe_stores_limits_and_never_locks_on_a_bare_429() {
+    let env = start(|up| pool(up, &[])).await;
+    let seen: Seen = Arc::default();
+    let base = format!("http://{}", upstream(seen.clone()).await);
+    let cfg = pool(&base, &[("hot", "sk-ant-oat-hot"), ("lim", "sk-ant-oat-limited"), ("bad", "sk-ant-oat-bad400")]);
+    let p = &cfg.providers[0];
+    let client = reqwest::Client::new();
+    let store = &env.store;
+
+    super::probe::probe(&client, store, p, &p.keys[0]).await.unwrap();
+    let rl = store.ratelimits("claude", "hot").unwrap();
+    assert!(rl.iter().any(|(n, v, _)| n == "anthropic-ratelimit-unified-5h-utilization" && v == "0.95"));
+    assert!(store.cooldown("claude", "hot").unwrap().is_some(), "95% is past the 90% threshold");
+
+    assert!(super::probe::probe(&client, store, p, &p.keys[1]).await.is_err());
+    assert!(store.cooldown("claude", "lim").unwrap().is_none(), "a 429 without limit headers never locks an account");
+
+    assert!(super::probe::probe(&client, store, p, &p.keys[2]).await.is_err());
+
+    let seen = seen.lock().unwrap().clone();
+    assert!(seen.iter().all(|s| s.0 == "/v1/messages" && s.3.contains("\"max_tokens\":1") && s.2.contains("oauth-2025-04-20")));
+    assert!(store.model_rows(0).unwrap().is_empty(), "a probe is not recorded as usage");
+}
+
+/// Several keys on one endpoint, several endpoints: each failing key is
+/// cooled for as long as its answer says, and the request moves on.
+#[tokio::test]
+async fn api_keys_rotate_within_and_across_endpoints() {
+    let env = start(|up| {
+        let mut c = pool(up, &[]);
+        let v1 = format!("{up}/v1");
+        c.providers.push(provider("gemini", Kind::Openai, &v1, false, vec![key("k1", "gem-429"), key("k2", "gem-bad"), key("k3", "or-key-last")]));
+        c.providers.push(provider("down", Kind::Openai, &v1, false, vec![key("d1", "down-1"), key("d2", "down-2")]));
+        c.providers.push(provider("groq", Kind::Openai, &v1, false, vec![key("g1", "or-key")]));
+        c.routing.medium = vec!["down/m".into(), "gemini/m".into(), "groq/m".into()];
+        c.routing.use_classifier = false;
+        c
+    })
+    .await;
+    let call = || async {
+        let body = r#"{"model":"llmx/medium","stream":true,"messages":[{"role":"user","content":"hi"}]}"#;
+        reqwest::Client::new().post(format!("{}/api/v1/chat/completions", env.proxy)).body(body).send().await.unwrap()
+    };
+    let now = crate::store::now();
+    let until = |p: &str, a: &str| env.store.cooldown(p, a).unwrap().map(|c| c.until - now);
+
+    let r = call().await;
+    assert_eq!(r.status(), 200);
+    let tried: Vec<String> = env.seen.lock().unwrap().iter().map(|s| s.1.clone()).collect();
+    assert_eq!(tried.first().map(String::as_str), Some("Bearer down-1"));
+    assert!(!tried.iter().any(|t| t == "Bearer down-2"), "a 503 cools the whole provider: its other key is skipped");
+    assert!(until("down", "d2").is_some_and(|s| s <= 20));
+    let gem: Vec<&String> = tried.iter().filter(|t| t.contains("gem") || t.contains("last")).collect();
+    assert_eq!(gem.len(), 3, "every gemini key tried in turn: {tried:?}");
+    assert!(until("gemini", "k1").is_some_and(|s| (36..=39).contains(&s)), "retryDelay from the body");
+    assert!(until("gemini", "k2").is_some_and(|s| s > 5 * 3600), "a key Gemini calls invalid (400) is skipped for hours");
+    assert!(until("gemini", "k3").is_some_and(|s| (359..=361).contains(&s)), "remaining 0: cooled before it fails");
+    assert!(until("groq", "g1").is_none());
+
+    // Next call: the cooled keys are not asked again; the next endpoint answers.
+    env.seen.lock().unwrap().clear();
+    assert_eq!(call().await.status(), 200);
+    let tried: Vec<String> = env.seen.lock().unwrap().iter().map(|s| s.1.clone()).collect();
+    assert_eq!(tried, vec!["Bearer or-key"]);
+}
+
+#[tokio::test]
+async fn a_429_with_no_reset_backs_off_longer_each_time() {
+    let env = start(|up| {
+        let mut c = pool(up, &[]);
+        c.providers.push(provider("x", Kind::Openai, &format!("{up}/v1"), false, vec![key("k", "bare429")]));
+        c
+    })
+    .await;
+    let body = r#"{"model":"x/m","messages":[{"role":"user","content":"hi"}]}"#;
+    let mut waits = vec![];
+    for _ in 0..3 {
+        env.store.clear_cooldown(None, None).unwrap();
+        let r = reqwest::Client::new().post(format!("{}/api/v1/chat/completions", env.proxy)).body(body).send().await.unwrap();
+        assert_eq!(r.status(), 429);
+        waits.push(env.store.cooldown("x", "k").unwrap().unwrap().until - crate::store::now());
+    }
+    assert!(waits[0] <= 600 && waits[1] > waits[0] && waits[2] >= waits[1], "{waits:?}");
 }

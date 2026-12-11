@@ -1,5 +1,5 @@
-//! One stats shape for every dashboard: `llmx stats --json`, the TUI, the
-//! Claude Code /llmx dash pane and the /llmx/stats endpoint.
+//! One stats shape for every view: `llmx stats --json`, the TUI, the
+//! Claude Code /llmx stats pane and the /llmx/stats endpoint.
 
 use anyhow::Result;
 use serde::Serialize;
@@ -13,7 +13,6 @@ pub use plain::{group_title, meter_line, render_plain};
 #[derive(Debug, Serialize, Default, Clone)]
 pub struct Totals {
     pub requests: u64,
-    pub errors: u64,
     pub input: u64,
     pub output: u64,
     pub cache_read: u64,
@@ -23,7 +22,6 @@ pub struct Totals {
 impl Totals {
     fn add(&mut self, r: &ModelRow) {
         self.requests += r.requests;
-        self.errors += r.errors;
         self.input += r.input;
         self.output += r.output;
         self.cache_read += r.cache_read;
@@ -33,7 +31,7 @@ impl Totals {
 
 #[derive(Debug, Serialize, Clone)]
 pub struct Meter {
-    /// "5h", "7d", ... (from the upstream's headers, or a local limit).
+    /// "5h", "7d", ... from the upstream's headers.
     pub name: String,
     /// 0.0 - 1.0
     pub used: f64,
@@ -73,7 +71,7 @@ pub fn since_for(window: &str) -> i64 {
     store::now() - config::parse_window(window).unwrap_or(5 * 3600)
 }
 
-fn meters(cfg: &Config, store: &Store, provider: &str, account: &str) -> Vec<Meter> {
+fn meters(store: &Store, provider: &str, account: &str) -> Vec<Meter> {
     let mut out = vec![];
     let rl = store.ratelimits(provider, account).unwrap_or_default();
     for (name, value, _) in &rl {
@@ -86,21 +84,6 @@ fn meters(cfg: &Config, store: &Store, provider: &str, account: &str) -> Vec<Met
         let reset = rl.iter().find(|(n, _, _)| *n == reset_name).and_then(|(_, v, _)| v.parse::<i64>().ok());
         let label = prefix.rsplit('-').next().unwrap_or(prefix).to_string();
         out.push(Meter { name: label, used: f, reset, source: "upstream".into() });
-    }
-    if let Some(p) = cfg.provider(provider) {
-        for l in &p.limits {
-            if l.key.as_deref().is_some_and(|k| k != account) {
-                continue;
-            }
-            let Ok(secs) = config::parse_window(&l.window) else { continue };
-            let (tokens, reqs) = store.totals(provider, account, store::now() - secs).unwrap_or((0, 0));
-            if let Some(m) = l.max_tokens.filter(|m| *m > 0) {
-                out.push(Meter { name: format!("{} tok", l.window), used: tokens as f64 / m as f64, reset: None, source: "local".into() });
-            }
-            if let Some(m) = l.max_requests.filter(|m| *m > 0) {
-                out.push(Meter { name: format!("{} req", l.window), used: reqs as f64 / m as f64, reset: None, source: "local".into() });
-            }
-        }
     }
     out
 }
@@ -157,7 +140,7 @@ pub fn build(cfg: &Config, store: &Store, window: &str) -> Result<Stats> {
     }
     let mut totals = Totals::default();
     for g in &mut groups {
-        g.meters = meters(cfg, store, &g.provider, &g.account);
+        g.meters = meters(store, &g.provider, &g.account);
         if let Some(c) = store.cooldown(&g.provider, &g.account)? {
             g.status = "cooldown".into();
             g.cooldown_until = Some(c.until);

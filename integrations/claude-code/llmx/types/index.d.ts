@@ -5,7 +5,6 @@ export type ModelRow = {
   account: string
   model: string
   requests: number
-  errors: number
   input: number
   output: number
   cache_read: number
@@ -30,7 +29,7 @@ export type Group = {
 export type Stats = {
   window: string
   generated_at: number
-  totals: { requests: number; errors: number; input: number; output: number; cache_read: number; cache_write: number }
+  totals: { requests: number; input: number; output: number; cache_read: number; cache_write: number }
   groups: Group[]
 }
 

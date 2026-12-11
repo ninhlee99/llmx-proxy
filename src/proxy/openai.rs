@@ -1,4 +1,4 @@
-//! POST /v1/chat/completions: external apps in OpenAI format, routed to
+//! POST /api/v1/chat/completions: other apps in OpenAI format, routed to
 //! OpenAI-compatible providers only (no translation needed).
 
 use std::sync::Arc;
@@ -11,7 +11,7 @@ use axum::response::Response;
 use serde_json::{json, Value};
 
 use super::app::App;
-use super::origin::{self, Origin};
+use super::origin::Origin;
 use super::response::{self, Failure};
 use super::{forward, limits, pipe, record, routing};
 use crate::classify::Tier;
@@ -29,11 +29,7 @@ fn last_text(b: &Value) -> String {
 
 pub async fn handle(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Response {
     let cfg = app.config();
-    let origin = match origin::classify(&cfg, &headers) {
-        Ok(o @ Origin::External(_)) => o,
-        Ok(_) => return response::error(StatusCode::UNAUTHORIZED, "authentication_error", "llmx: use an llmx API token (`llmx endpoint token create <name>`)"),
-        Err(r) => return r,
-    };
+    let origin = Origin::External;
     let Ok(mut b) = serde_json::from_slice::<Value>(&body) else {
         return response::error(StatusCode::BAD_REQUEST, "invalid_request_error", "body must be JSON");
     };
@@ -52,6 +48,10 @@ pub async fn handle(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes
 
     let mut last: Option<Failure> = None;
     for c in cands {
+        // A failure above may have cooled this key too (its whole provider).
+        if !routing::available(&app.store, &c.provider, &c.account) {
+            continue;
+        }
         let started = Instant::now();
         let target = c.model.clone().unwrap_or_else(|| model.clone());
         b["model"] = json!(target);
@@ -60,22 +60,25 @@ pub async fn handle(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes
         let resp = match app.client.post(url).headers(hdrs).body(b.to_string()).send().await {
             Ok(r) => r,
             Err(e) => {
+                limits::on_unreachable(&app.store, &c);
                 last = Some(Failure::unreachable(&e));
                 continue;
             }
         };
         let status = resp.status();
+        limits::observe(&app.store, &c, resp.headers());
         let row = record::usage_row(&c, &target, status.as_u16(), &origin, started);
         if !status.is_success() {
             let rh = resp.headers().clone();
             let failure = Failure { status, headers: rh, body: resp.bytes().await.unwrap_or_default() };
             let _ = app.store.record(&row);
-            if limits::on_failure(&app.store, &c, status, &failure.headers) {
+            if limits::on_failure(&app.store, &c, status, &failure.headers, &failure.body) {
                 last = Some(failure);
                 continue;
             }
             return failure.into_response();
         }
+        limits::on_success(&app.store, &c);
         return pipe::openai(resp, record::Recorder::new(&app.store, row));
     }
     last.map(Failure::into_response).unwrap_or_else(|| response::all_limited(&app.store, &cfg))

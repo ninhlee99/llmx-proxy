@@ -17,25 +17,9 @@ pub struct Candidate {
     pub model: Option<String>,
 }
 
-/// Is this account usable now? Cooldowns and local token/request limits.
+/// Is this account usable now? Not in a cooldown.
 pub fn available(store: &Store, p: &Provider, account: &str) -> bool {
-    if store.cooldown(&p.name, account).ok().flatten().is_some() {
-        return false;
-    }
-    for l in &p.limits {
-        if l.key.as_deref().is_some_and(|k| k != account) {
-            continue;
-        }
-        let Ok(secs) = config::parse_window(&l.window) else { continue };
-        let Ok((tokens, reqs)) = store.totals(&p.name, account, store::now() - secs) else { continue };
-        if l.max_tokens.is_some_and(|m| tokens as f64 >= m as f64 * p.threshold) {
-            return false;
-        }
-        if l.max_requests.is_some_and(|m| reqs as f64 >= m as f64 * p.threshold) {
-            return false;
-        }
-    }
-    true
+    store.cooldown(&p.name, account).ok().flatten().is_none()
 }
 
 /// Subscription: the active account first (sticky), then config order.
@@ -57,9 +41,6 @@ fn ordered_keys(store: &Store, p: &Provider) -> Vec<Key> {
 }
 
 fn push_provider(out: &mut Vec<Candidate>, store: &Store, p: &Provider, model: Option<&str>, caller: &str) {
-    if !p.enabled {
-        return;
-    }
     if p.subscription && p.keys.is_empty() {
         if available(store, p, caller) {
             out.push(Candidate { provider: p.clone(), key: None, account: caller.into(), model: model.map(str::to_string) });
@@ -91,7 +72,8 @@ pub fn pick_tier(cfg: &Config, store: &Store, model: &str, session: Option<&str>
 pub fn candidates(cfg: &Config, store: &Store, origin: &Origin, model: &str, tier: Tier, caller: &str) -> Vec<Candidate> {
     let mut out = vec![];
     let external = origin.is_external();
-    let allowed = |p: &Provider| !external || (p.external && !p.subscription);
+    // Other apps never reach Claude accounts: API-key providers only.
+    let allowed = |p: &Provider| !external || !p.subscription;
 
     if external {
         // Explicit "provider/model".
@@ -130,7 +112,7 @@ pub fn candidates(cfg: &Config, store: &Store, origin: &Origin, model: &str, tie
 
 /// The active (or caller's own) subscription account, cooldowns ignored.
 fn last_resort(cfg: &Config, store: &Store, caller: &str) -> Option<Candidate> {
-    let p = cfg.providers.iter().find(|p| p.subscription && p.enabled)?;
+    let p = cfg.providers.iter().find(|p| p.subscription)?;
     let (key, account) = match ordered_keys(store, p).into_iter().next() {
         Some(k) => {
             let label = k.display();
