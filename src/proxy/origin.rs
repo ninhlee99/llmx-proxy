@@ -42,7 +42,7 @@ pub fn classify(cfg: &Config, h: &HeaderMap) -> Result<Origin, Response> {
     for t in &cfg.api.tokens {
         if token.as_deref() == Some(t.token.as_str()) {
             if !cfg.api.enabled {
-                return Err(response::error(StatusCode::FORBIDDEN, "permission_error", "llmx external API is disabled: run `llmx api enable`"));
+                return Err(response::error(StatusCode::FORBIDDEN, "permission_error", "llmx external API is disabled: run `llmx endpoint enable`"));
             }
             return Ok(Origin::External(t.name.clone()));
         }

@@ -16,7 +16,7 @@ export function registerAccounts(on: On) {
     return (
       <Box flexDirection="column">
         {v.error ? <Text color="error">llmx: {v.error}</Text> : ''}
-        {accounts.length === 0 ? <Text dimColor>No Claude accounts yet: /llmx login claude --profile &lt;name&gt;</Text> : ''}
+        {accounts.length === 0 ? <Text dimColor>No Claude accounts yet: /llmx login claude &lt;name&gt;</Text> : ''}
         {accounts.map((g, i) => {
           const m5 = g.meters.find(m => m.name === '5h')
           const m7 = g.meters.find(m => m.name === '7d')

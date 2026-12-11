@@ -85,7 +85,7 @@ pub fn list(json: bool) -> Result<()> {
         return Ok(());
     }
     if subs.is_empty() {
-        println!("No Claude accounts yet. Add one: llmx login claude --profile <name>");
+        println!("No Claude accounts yet. Add one: llmx login claude <name>");
     }
     for g in subs {
         println!("{}", stats::group_title(g));

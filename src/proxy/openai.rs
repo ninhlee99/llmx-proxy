@@ -31,7 +31,7 @@ pub async fn handle(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes
     let cfg = app.config();
     let origin = match origin::classify(&cfg, &headers) {
         Ok(o @ Origin::External(_)) => o,
-        Ok(_) => return response::error(StatusCode::UNAUTHORIZED, "authentication_error", "llmx: use an llmx API token (`llmx api token create <name>`)"),
+        Ok(_) => return response::error(StatusCode::UNAUTHORIZED, "authentication_error", "llmx: use an llmx API token (`llmx endpoint token create <name>`)"),
         Err(r) => return r,
     };
     let Ok(mut b) = serde_json::from_slice::<Value>(&body) else {

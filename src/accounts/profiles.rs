@@ -106,12 +106,12 @@ fn check_name(profile: &str) -> Result<()> {
     Ok(())
 }
 
-/// `llmx login <tool> --profile <name> --snapshot`: save the login in place
+/// `llmx login <tool> <name> --snapshot`: save the login in place
 /// now as `profile` (no sign-in) and make it active.
 pub fn snapshot(tool: &str, profile: &str) -> Result<()> {
     let t = tools::get(tool)?;
     let Auth::Files(files) = &t.auth else {
-        bail!("{tool} keeps no login files to snapshot; use `llmx login {tool} --profile {profile}`");
+        bail!("{tool} keeps no login files to snapshot; use `llmx login {tool} {profile}`");
     };
     check_name(profile)?;
     save_current(&Store::open_default()?, tool, files, profile)?;

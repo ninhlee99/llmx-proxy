@@ -14,9 +14,11 @@ test('keys never reach the transcript', async () => {
 })
 
 test('login without a profile says how, instead of failing in the terminal', async () => {
-  expect(missing(['login', 'claude'])).toMatch(/--profile <name>/)
+  expect(missing(['login', 'claude'])).toMatch(/<profile>/)
   expect(missing(['login'])).toMatch(/Usage/)
   expect(missing(['login', 'claude', '--profile', 'w'])).toBeNull()
+  expect(missing(['login', 'claude', 'w'])).toBeNull()
+  expect(missing(['login', 'claude', '--snapshot'])).toMatch(/<profile>/)
   expect(missing(['sw', 'w'])).toBeNull()
   expect(missing(['logout', 'claude'])).toMatch(/logout <claude.*<profile>/)
   expect(missing(['logout', 'claude', 'ninz'])).toBeNull()

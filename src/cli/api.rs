@@ -42,7 +42,7 @@ pub fn run(a: ApiArgs) -> Result<()> {
 
     let p = cfg.provider_mut(&name)?;
     if p.subscription {
-        bail!("{name} holds Claude accounts: use `llmx login claude --profile <name>`");
+        bail!("{name} holds Claude accounts: use `llmx login claude <name>`");
     }
     if a.external {
         p.external = true;

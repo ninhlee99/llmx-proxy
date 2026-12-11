@@ -50,7 +50,8 @@ fn run(cli: Cli) -> Result<()> {
             let (cfg, store) = (Config::load()?, Store::open_default()?);
             tokio::runtime::Runtime::new()?.block_on(proxy::serve(cfg, store))
         }
-        Cmd::Login { tool, profile, api_key, no_setup, snapshot, current_as } => {
+        Cmd::Login { tool, profile, profile_flag, api_key, no_setup, snapshot, current_as } => {
+            let profile = profile.or(profile_flag).unwrap_or_default();
             accounts::login(&tool, &profile, api_key, no_setup, snapshot, current_as.as_deref())
         }
         Cmd::Logout { tool, profile, profile_flag } => accounts::remove(&tool, &profile.or(profile_flag).unwrap_or_default()),

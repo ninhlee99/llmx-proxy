@@ -10,7 +10,7 @@ pub mod tools;
 
 use anyhow::Result;
 
-/// `llmx login <tool> --profile <name>`: one entry for every tool.
+/// `llmx login <tool> <name>`: one entry for every tool.
 /// `snapshot` saves the login in place instead of signing in; `current_as`
 /// names the login in place before a new sign-in replaces it.
 pub fn login(tool: &str, profile: &str, api_key: Option<String>, no_setup: bool, snapshot: bool, current_as: Option<&str>) -> Result<()> {

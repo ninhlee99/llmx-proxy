@@ -44,8 +44,8 @@ export function redact(args: string[]): string {
 /** What a subcommand is missing, said before anything runs. */
 export function missing(args: string[]): string | null {
   const [cmd, tool] = args
-  if (cmd === 'login' && (!tool || tool.startsWith('-') || !args.includes('--profile'))) {
-    return 'Usage: /llmx login <claude|codex|gemini|agy|opencode|cursor> --profile <name>'
+  if (cmd === 'login' && (!tool || tool.startsWith('-') || ((!args[2] || args[2].startsWith('-')) && !args.includes('--profile')))) {
+    return 'Usage: /llmx login <claude|codex|gemini|agy|opencode|cursor> <profile>'
   }
   if (cmd === 'logout' && (!tool || tool.startsWith('-') || (!args[2] && !args.includes('--profile')))) {
     return 'Usage: /llmx logout <claude|codex|gemini|agy|opencode|cursor> <profile>'

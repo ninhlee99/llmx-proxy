@@ -69,7 +69,7 @@ pub fn router(app: Arc<App>) -> Router {
 pub async fn serve(cfg: Config, store: Store) -> Result<()> {
     let addr: SocketAddr = cfg.server.listen.parse()?;
     if !cfg.is_loopback() && cfg.api.tokens.is_empty() {
-        anyhow::bail!("refusing to listen on {addr} without an API token: run `llmx api token create <name>` first");
+        anyhow::bail!("refusing to listen on {addr} without an API token: run `llmx endpoint token create <name>` first");
     }
     let app = App::new(cfg, store)?;
     let listener = tokio::net::TcpListener::bind(addr).await?;

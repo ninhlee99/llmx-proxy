@@ -65,7 +65,7 @@ pub fn setup(set_env: bool, auto_update: bool) -> Result<()> {
 
     let pct = cfg.providers.iter().find(|p| p.subscription).map(|p| p.threshold * 100.0).unwrap_or(90.0);
     println!(
-        "\nNext, one per Claude account:\n  llmx login claude --profile <name>      (or /llmx login claude --profile <name> in Claude Code)\n\
+        "\nNext, one per Claude account:\n  llmx login claude <name>      (or /llmx login claude <name> in Claude Code)\n\
          Auto-switch is on: at {pct:.0}% of a limit, or on a limit error, llmx moves to the next account mid-session.\n\
          Switch by hand: /llmx sw <name> in Claude Code, or `llmx sw <name>` in a terminal."
     );

@@ -19,7 +19,7 @@ mkdir -p ~/.local/bin && curl -fsSL https://github.com/ninhlee99/llmx-proxy/rele
 
 ```sh
 llmx setup               # daemon (launchd), hook, ANTHROPIC_BASE_URL, plugin /llmx
-llmx login claude --profile <tên>   # chạy cho từng account, kể cả account đang dùng
+llmx login claude <tên>             # chạy cho từng account, kể cả account đang dùng
 ```
 
 Muốn build từ mã nguồn thay vì tải binary:
@@ -44,14 +44,14 @@ Hoặc dùng script: `curl -fsSL https://raw.githubusercontent.com/ninhlee99/llm
 
 | Việc cần làm | Lệnh |
 | --- | --- |
-| Thêm account Claude (chạy `claude setup-token` chính thức, token lưu trong Keychain) | `llmx login claude --profile work` |
-| Login profile cho tool khác | `llmx login codex\|gemini\|agy\|opencode\|cursor --profile <tên>` |
-| Lưu login đang có thành profile (không login lại) | `llmx login codex --profile <tên> --snapshot` |
-| Login lại profile đã có (gọi `login` với tên cũ; login mới thành công mới thay bản cũ) | `llmx login claude --profile work` |
+| Thêm account Claude (chạy `claude setup-token` chính thức, token lưu trong Keychain) | `llmx login claude work` |
+| Login profile cho tool khác | `llmx login codex\|gemini\|agy\|opencode\|cursor <tên>` |
+| Lưu login đang có thành profile (không login lại) | `llmx login codex <tên> --snapshot` |
+| Login lại profile đã có (gọi `login` với tên cũ; login mới thành công mới thay bản cũ) | `llmx login claude work` |
 | Cập nhật lên bản mới nhất (`--check` chỉ kiểm tra) | `llmx update` |
 | Tự cập nhật mỗi ngày lúc 12:00 (launchd; `llmx unsetup` tắt) | `llmx setup --auto-update` |
 | Xoá profile | `llmx logout claude ninz` · `llmx logout codex <tên>` |
-| Đặt tên cho login đang có trước khi login profile mới (không truyền thì hỏi, mặc định `default`) | `llmx login codex --profile <mới> --current-as <tên-cũ>` |
+| Đặt tên cho login đang có trước khi login profile mới (không truyền thì hỏi, mặc định `default`) | `llmx login codex <mới> --current-as <tên-cũ>` |
 | Switch tay ngay trong phiên (không cần restart) | `llmx sw <profile>` · `llmx sw next` · `llmx sw codex <profile>` |
 | Chọn account từ danh sách (Esc để đóng) | `/llmx sw` |
 | Limit của các account (account active hiện đầu tiên) | `/usage` |

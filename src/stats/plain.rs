@@ -41,7 +41,7 @@ pub fn render_plain(s: &Stats) -> String {
         s.window, s.totals.requests, human(s.totals.input), human(s.totals.output), human(s.totals.cache_read), human(s.totals.cache_write)
     ));
     if s.groups.is_empty() {
-        o.push_str("\nNo accounts or usage yet. Add one: llmx login claude --profile <name>\n");
+        o.push_str("\nNo accounts or usage yet. Add one: llmx login claude <name>\n");
     }
     for g in &s.groups {
         o.push('\n');

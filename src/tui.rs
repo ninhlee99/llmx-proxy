@@ -92,7 +92,7 @@ fn lines(s: Option<&Stats>, width: u16) -> Vec<Line<'static>> {
     let Some(s) = s else { return vec![Line::from("loading…")] };
     let mut out = vec![];
     if s.groups.is_empty() {
-        out.push(Line::from("No accounts or usage yet. Add one: llmx login claude --profile <name>").fg(Color::Gray));
+        out.push(Line::from("No accounts or usage yet. Add one: llmx login claude <name>").fg(Color::Gray));
     }
     let model_w = (width as usize).saturating_sub(62).clamp(16, 40);
     for g in &s.groups {

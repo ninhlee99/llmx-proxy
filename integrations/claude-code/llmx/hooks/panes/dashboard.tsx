@@ -62,7 +62,7 @@ export function registerDashboard(on: On) {
         ) : (
           ''
         )}
-        {s && s.groups.length === 0 ? <Text dimColor>No accounts or usage yet: /llmx login claude --profile &lt;name&gt;</Text> : ''}
+        {s && s.groups.length === 0 ? <Text dimColor>No accounts or usage yet: /llmx login claude &lt;name&gt;</Text> : ''}
         {(s?.groups ?? []).map(g => (
           <Box flexDirection="column" marginTop={1}>
             {header(g)}
