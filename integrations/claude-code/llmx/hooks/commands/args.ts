@@ -39,3 +39,12 @@ export function needsTerminal(args: string[]): boolean {
 export function redact(args: string[]): string {
   return args.map((a, i) => (args[i - 1] === '--api-key' && a !== '-' ? '****' : a)).join(' ')
 }
+
+/** What a subcommand is missing, said before anything runs. */
+export function missing(args: string[]): string | null {
+  const [cmd, tool] = args
+  if ((cmd === 'login' || cmd === 'logout') && (!tool || tool.startsWith('-') || !args.includes('--profile'))) {
+    return `Usage: /llmx ${cmd} <claude|codex|gemini|agy|opencode|cursor> --profile <name>`
+  }
+  return null
+}

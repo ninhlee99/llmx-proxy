@@ -11,7 +11,7 @@ import type { EngineInterface, On } from 'claude-code'
 
 import { refresh, run, runInTerminal, switchTo } from '../lib/cli'
 import { DASH, isWindow, patchView, SW } from '../lib/state'
-import { needsTerminal, redact, split } from './args'
+import { missing, needsTerminal, redact, split } from './args'
 
 export const NAME = 'llmx'
 
@@ -31,46 +31,56 @@ export const spec = {
   immediate: true as const,
 }
 
-/** Opens a pane as a dialog that Esc closes; false where no surface places panes. */
-async function openPane($: EngineInterface, id: string, title: string, open: Set<string>) {
-  const r = await $.ui.open({ id, title, focus: true, closeOnEscape: true })
+/**
+ * Opens a pane that takes the whole window (like /usage), no dimmed backdrop,
+ * Esc closes it. False where no surface places panes.
+ */
+export async function openPane($: EngineInterface, id: string, title: string, open: Set<string>) {
+  const r = await $.ui.open({ id, title, focus: true, closeOnEscape: true, placement: 'full', backgroundColor: 'transparent' })
   if (r.isPlaced) open.add(id)
   return r.isPlaced
 }
+
+/** Output for the person only: never sent to the model (keys, account names). */
+const say = (text: string) => ({ text, isTextDisplayOnly: true as const })
 
 export function registerCommand(on: On, open: Set<string>) {
   on('command.run', { command: NAME }, async ($, e) => {
     const args = split(e.args)
     const [sub, ...rest] = args
 
-    if (!sub || sub === 'help') return { text: HELP }
+    if (!sub || sub === 'help') return say(HELP)
 
     if (sub === 'dash') {
       const w = rest[0]
       if (isWindow(w)) await patchView($, { window: w })
       await refresh($)
-      if (await openPane($, DASH, 'llmx · usage', open)) return { text: 'Usage dashboard open (Esc closes).' }
-      return { text: (await run($, ['dash', '--plain', ...rest.map(x => (isWindow(x) ? `--window=${x}` : x))])).text }
+      if (await openPane($, DASH, 'llmx · usage', open)) return say('Usage dashboard open (Esc closes).')
+      const windowArgs = rest.map(x => (isWindow(x) ? `--window=${x}` : x))
+      return say((await run($, ['dash', '--plain', ...windowArgs])).text)
     }
 
     if (sub === 'sw' && rest.length === 0) {
       await refresh($)
-      if (await openPane($, SW, 'llmx · switch account', open)) return { text: 'Pick an account (Esc closes).' }
-      return { text: (await run($, ['profiles'])).text }
+      if (await openPane($, SW, 'llmx · switch account', open)) return say('Pick an account (Esc closes).')
+      return say((await run($, ['profiles'])).text)
     }
 
     const [only] = rest
-    if (sub === 'sw' && rest.length === 1 && only) return { text: await switchTo($, only) }
+    if (sub === 'sw' && rest.length === 1 && only) return say(await switchTo($, only))
+
+    const problem = missing(args)
+    if (problem) return say(problem)
 
     if (needsTerminal(args)) {
       const ok = await runInTerminal($, args).catch(() => null)
       await refresh($)
-      if (ok === null) return { text: `This needs a terminal. Run it there: llmx ${redact(args)}` }
-      return { text: ok ? `llmx ${redact(args)}: done.` : `llmx ${redact(args)}: did not finish.` }
+      if (ok === null) return say(`This needs a terminal. Run it there: llmx ${redact(args)}`)
+      return say(ok ? `llmx ${redact(args)}: done.` : `llmx ${redact(args)}: did not finish.`)
     }
 
     const r = await run($, args)
     await refresh($)
-    return { text: r.text || (r.ok ? 'done' : 'failed') }
-  }).catch(($, e, next) => (next.called ? undefined : { text: `llmx failed here; run it in a terminal: llmx ${redact(split(e.args))}` }))
+    return say(r.text || (r.ok ? 'done' : 'failed'))
+  }).catch(($, e, next) => (next.called ? undefined : say(`llmx failed here; run it in a terminal: llmx ${redact(split(e.args))}`)))
 }

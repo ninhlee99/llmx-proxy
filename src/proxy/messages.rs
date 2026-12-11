@@ -122,6 +122,14 @@ impl Ctx<'_> {
         if !status.is_success() {
             let body = resp.bytes().await.unwrap_or_default();
             let _ = store.record(&row);
+            eprintln!(
+                "llmx: {}/{} {} -> HTTP {}: {}",
+                c.provider.name,
+                c.account,
+                target_model,
+                status.as_u16(),
+                crate::util::fmt::truncate(&String::from_utf8_lossy(&body).replace('\n', " "), 400)
+            );
             let failure = Failure { status, headers: rh, body };
             return if limits::on_failure(store, c, status, &failure.headers) {
                 Attempt::Next(Some(failure))

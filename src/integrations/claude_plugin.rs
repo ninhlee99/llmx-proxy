@@ -25,8 +25,10 @@ const FILES: &[(&str, &str)] = &[
     file!("llmx/hooks/lib/state.ts"),
     file!("llmx/hooks/commands/llmx.ts"),
     file!("llmx/hooks/commands/args.ts"),
+    file!("llmx/hooks/commands/usage.ts"),
     file!("llmx/hooks/panes/dashboard.tsx"),
     file!("llmx/hooks/panes/accounts.tsx"),
+    file!("llmx/hooks/panes/usage.tsx"),
     file!("llmx/types/index.d.ts"),
 ];
 

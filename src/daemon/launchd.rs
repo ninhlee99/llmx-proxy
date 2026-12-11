@@ -42,23 +42,19 @@ pub fn install() -> Result<()> {
         log.display(),
         log.display()
     );
-    // A daemon started by hand would hold the port.
-    if let Some(p) = pid::read_pid().filter(|p| pid::alive(*p)) {
-        pid::terminate(p);
-    }
     std::fs::create_dir_all(plist_path().parent().unwrap())?;
     std::fs::write(plist_path(), plist)?;
-    let _ = Command::new("launchctl").args(["bootout", &format!("gui/{}/{LABEL}", uid())]).output();
-    let out = Command::new("launchctl").args(["bootstrap", &format!("gui/{}", uid()), &plist_path().to_string_lossy()]).output()?;
-    if !out.status.success() {
-        bail!("launchctl bootstrap failed: {}", String::from_utf8_lossy(&out.stderr));
-    }
+    bootout();
+    wait_unloaded();
+    stop_strays();
+    bootstrap_with_retry()?;
     println!("✓ installed launchd agent {LABEL}: llmx now runs at login and restarts if it stops");
     Ok(())
 }
 
 pub fn uninstall() -> Result<()> {
-    let _ = Command::new("launchctl").args(["bootout", &format!("gui/{}/{LABEL}", uid())]).output();
+    bootout();
+    wait_unloaded();
     if plist_path().exists() {
         std::fs::remove_file(plist_path())?;
     }
@@ -66,9 +62,58 @@ pub fn uninstall() -> Result<()> {
     Ok(())
 }
 
+fn target() -> String {
+    format!("gui/{}/{LABEL}", uid())
+}
+
+fn loaded() -> bool {
+    Command::new("launchctl").args(["print", &target()]).output().map(|o| o.status.success()).unwrap_or(false)
+}
+
 /// Stop the launchd job if it is loaded (used by `daemon stop`).
 pub fn bootout() {
-    if plist_path().exists() {
-        let _ = Command::new("launchctl").args(["bootout", &format!("gui/{}/{LABEL}", uid())]).output();
+    if loaded() {
+        let _ = Command::new("launchctl").args(["bootout", &target()]).output();
     }
+}
+
+/// bootout returns before the job is gone; bootstrapping too soon fails with
+/// "Input/output error".
+fn wait_unloaded() {
+    for _ in 0..50 {
+        if !loaded() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+/// An `llmx serve` started outside launchd (by hand, or an old run) would
+/// hold the port and make the launchd one exit.
+fn stop_strays() {
+    if let Some(p) = pid::read_pid().filter(|p| pid::alive(*p)) {
+        pid::terminate(p);
+    }
+    let Ok(cfg) = crate::config::Config::load() else { return };
+    let port = cfg.server.listen.rsplit(':').next().unwrap_or("8787").to_string();
+    let Ok(out) = Command::new("lsof").args(["-t", "-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN"]).output() else { return };
+    for p in String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| l.trim().parse::<i32>().ok()) {
+        let name = Command::new("ps").args(["-o", "comm=", "-p", &p.to_string()]).output();
+        if name.map(|o| String::from_utf8_lossy(&o.stdout).trim().ends_with("llmx")).unwrap_or(false) {
+            pid::terminate(p);
+        }
+    }
+}
+
+fn bootstrap_with_retry() -> Result<()> {
+    let mut last = String::new();
+    for _ in 0..5 {
+        let out = Command::new("launchctl").args(["bootstrap", &format!("gui/{}", uid()), &plist_path().to_string_lossy()]).output()?;
+        if out.status.success() || loaded() {
+            return Ok(());
+        }
+        last = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    bail!("launchctl bootstrap failed: {last}")
 }

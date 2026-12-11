@@ -11,6 +11,7 @@ export const WINDOWS = ['5h', '1d', '7d', '30d', 'all'] as const
 // Pane ids.
 export const DASH = 'llmx-dash'
 export const SW = 'llmx-sw'
+export const USAGE = 'llmx-usage'
 
 const view = atom({ plugin: 'llmx', key: 'view' } as const, { stats: null, error: null, window: '5h' } as View, {
   shape: 'view-2',

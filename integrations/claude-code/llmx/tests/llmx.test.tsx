@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { needsTerminal, redact, split } from '../hooks/commands/args'
+import { missing, needsTerminal, redact, split } from '../hooks/commands/args'
 
 test('arguments split like a shell', async () => {
   expect(split('sw work')).toEqual(['sw', 'work'])
@@ -11,6 +11,13 @@ test('arguments split like a shell', async () => {
 test('keys never reach the transcript', async () => {
   expect(redact(['api', 'openrouter', '--api-key', 'sk-or-123'])).toBe('api openrouter --api-key ****')
   expect(redact(['api', 'openrouter', '--api-key', '-'])).toBe('api openrouter --api-key -')
+})
+
+test('login without a profile says how, instead of failing in the terminal', async () => {
+  expect(missing(['login', 'claude'])).toMatch(/--profile <name>/)
+  expect(missing(['login'])).toMatch(/Usage/)
+  expect(missing(['login', 'claude', '--profile', 'w'])).toBeNull()
+  expect(missing(['sw', 'w'])).toBeNull()
 })
 
 test('interactive steps get the terminal', async () => {
@@ -62,5 +69,24 @@ test('sw lists the Claude accounts as buttons', async ($, on) => {
   const ui = await $.ui.mount({ ...pane('llmx-sw'), surface: 'terminal' })
   expect(await ui.find({ type: 'Button', key: 'acc-work' })).toBeTruthy()
   expect(await ui.find({ type: 'Button', key: 'acc-home' })).toBeTruthy()
+  await ui.unmount()
+})
+
+test('/usage view lists pool accounts, active first, in /usage words', async ($, on) => {
+  const stats = {
+    ...STATS,
+    groups: [
+      { ...STATS.groups[1], account: 'ninz', active: false, status: 'ok', meters: [] },
+      { ...STATS.groups[0], meters: [{ name: '5h', used: 0.53, reset: null, source: 'upstream' }, { name: '7d', used: 0.08, reset: null, source: 'upstream' }] },
+      { ...STATS.groups[1], account: 'login-abc', active: false },
+    ],
+  }
+  on('state.get', () => ({ value: { value: { shape: 'view-2', value: { stats, error: null, window: '5h' } }, version: 1 } }))
+  const ui = await $.ui.mount({ ...pane('llmx-usage'), surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /Current session/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Current week \(all models\)/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /53% used/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /login-abc/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /not used yet/ })).toBeTruthy()
   await ui.unmount()
 })

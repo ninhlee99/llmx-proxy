@@ -33,7 +33,8 @@ Khi pool đã có account, login trong Keychain của Claude Code không còn đ
 | Login profile cho tool khác | `llmx login codex\|gemini\|agy\|opencode\|cursor --profile <tên>` |
 | Switch tay ngay trong phiên (không cần restart) | `llmx sw <profile>` · `llmx sw next` · `llmx sw codex <profile>` |
 | Chọn account từ danh sách (Esc để đóng) | `/llmx sw` |
-| Dashboard usage (Esc để đóng) | `llmx dash` · `/llmx dash [5h\|1d\|7d\|30d\|all]` |
+| Limit của các account (account active hiện đầu tiên) | `/usage` |
+| Dashboard usage (full màn hình, Esc để đóng) | `llmx dash` · `/llmx dash [5h\|1d\|7d\|30d\|all]` |
 | Thêm API key (một provider có thể có nhiều key) | `llmx api openrouter --api-key <key>` · `llmx api --endpoint <url> --provider <tên> --api-key <key>` |
 | Provider dự phòng theo độ khó | `llmx route set hard anthropic/claude-opus-5-5 openrouter/<model>` |
 | Ngưỡng switch | `llmx limit threshold claude 0.9` |
@@ -49,7 +50,7 @@ Lệnh gõ trong Claude Code nằm lại trong hội thoại, và model đọc �
 - Mỗi lúc chỉ dùng một account, và giữ nguyên account đó cho tới khi nó bị limit.
 - Account bị khoá tới giờ reset trong hai trường hợp: upstream trả 429, hoặc header `anthropic-ratelimit-unified-*-utilization` vượt ngưỡng. Trong lúc bị khoá, proxy không gửi request nào tới account đó. Request đang chạy được retry ngay bằng account kế tiếp, rồi tới chuỗi fallback.
 - Nếu không còn chỗ nào để chuyển, request vẫn đi tới account đang dùng. llmx không bao giờ tự chặn Claude Code.
-- `/usage`: nếu Claude Code gọi `/api/oauth/usage` qua `ANTHROPIC_BASE_URL`, proxy trả về limit của account đang active (điều này mới chỉ kiểm thử bằng mock). `/llmx dash` luôn hiển thị đúng limit của từng account.
+- `/usage`: Claude Code lấy usage trực tiếp từ login của chính nó, không đi qua proxy. Vì vậy khi pool có account, plugin trả lời `/usage` bằng limit của từng account trong pool, account đang active hiện đầu tiên. `/usage login` vẫn mở `/usage` gốc của Claude.
 - Account subscription chỉ phục vụ request của Claude Code, không bao giờ phục vụ endpoint API ngoài.
 
 ## Cấu trúc mã

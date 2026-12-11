@@ -19,5 +19,10 @@ mod tui;
 mod util;
 
 fn main() {
+    // Exit quietly when output is piped into `head` and the like.
+    #[cfg(unix)]
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
     cli::main();
 }
